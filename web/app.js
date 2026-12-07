@@ -421,6 +421,7 @@ $('#btn-aggiungi').addEventListener('click', () => {
   $('#cerca-catena').value = '';
   disegnaCatene();
   apriFoglio('v-scegli');
+  $('.foglio-corpo', $('#v-scegli')).scrollTop = 0;
 });
 $('#cerca-catena').addEventListener('input', disegnaCatene);
 $('#paese').addEventListener('click', e => {
