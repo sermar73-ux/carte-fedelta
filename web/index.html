@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Carte fedeltà</title>
+<meta name="description" content="Tutte le carte fedeltà nel telefono, divise per categoria. Ti propone quella del negozio dove sei.">
+<meta name="theme-color" content="#0E5E50">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone/icona-192.png">
+<link rel="apple-touch-icon" href="icone/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Carte">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header class="testata">
+  <h1>Le mie carte</h1>
+  <button class="tondo" id="btn-dove" aria-label="Trova la carta del negozio dove sono" title="Dove sono?">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+  </button>
+  <button class="tondo" id="btn-impostazioni" aria-label="Impostazioni" title="Impostazioni">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+  </button>
+</header>
+
+<main>
+  <div id="installa" class="avviso" hidden></div>
+
+  <section id="vicino" class="vicino" hidden aria-live="polite"></section>
+
+  <div class="cerca">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>
+    <input id="cerca" type="search" placeholder="Cerca una carta" autocomplete="off" enterkeyhint="search">
+  </div>
+
+  <nav id="filtri" class="filtri" aria-label="Categorie"></nav>
+
+  <div id="lista"></div>
+</main>
+
+<button id="btn-aggiungi" class="fab" aria-label="Aggiungi una carta">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
+  <span>Aggiungi</span>
+</button>
+
+<!-- Carta a schermo intero, da mostrare alla cassa -->
+<section id="v-mostra" class="foglio mostra" hidden>
+  <div class="mostra-testa" id="m-testa">
+    <button class="chiudi" data-chiudi aria-label="Chiudi">✕</button>
+    <div>
+      <h2 id="m-nome"></h2>
+      <p id="m-carta"></p>
+    </div>
+  </div>
+  <div class="mostra-corpo">
+    <div id="m-codice" class="codice"></div>
+    <p id="m-numero" class="numero"></p>
+    <p id="m-nota" class="nota-carta" hidden></p>
+    <div id="m-foto" class="foto-riga"></div>
+    <p id="m-luogo" class="luogo"></p>
+  </div>
+  <div class="mostra-azioni">
+    <button id="m-qui"><span>📍</span>Sono qui</button>
+    <button id="m-preferita"><span>☆</span>Preferita</button>
+    <button id="m-condividi"><span>📤</span>Condividi</button>
+    <button id="m-modifica"><span>✏️</span>Modifica</button>
+  </div>
+</section>
+
+<!-- Scelta della catena -->
+<section id="v-scegli" class="foglio" hidden>
+  <div class="foglio-testa">
+    <button class="chiudi" data-chiudi aria-label="Chiudi">✕</button>
+    <h2>Nuova carta</h2>
+  </div>
+  <div class="foglio-corpo">
+    <div class="cerca">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>
+      <input id="cerca-catena" type="search" placeholder="Cerca il negozio" autocomplete="off">
+    </div>
+    <div class="segmenti" id="paese" role="group" aria-label="Paese">
+      <button data-paese="">Tutti</button>
+      <button data-paese="IT">🇮🇹 Italia</button>
+      <button data-paese="CH">🇨🇭 Svizzera</button>
+    </div>
+    <button class="riga-catena altra" id="btn-altra">
+      <span class="pastiglia">+</span>
+      <span><b>Altra carta</b><small>Un negozio che non è in elenco</small></span>
+    </button>
+    <div id="lista-catene"></div>
+  </div>
+</section>
+
+<!-- Dati della carta -->
+<section id="v-modulo" class="foglio" hidden>
+  <div class="foglio-testa">
+    <button class="chiudi" data-chiudi aria-label="Chiudi">✕</button>
+    <h2 id="f-titolo">Nuova carta</h2>
+    <button class="primario piccolo" id="f-salva">Salva</button>
+  </div>
+  <form class="foglio-corpo modulo" id="modulo" autocomplete="off">
+    <div class="anteprima" id="f-anteprima"></div>
+
+    <fieldset>
+      <legend>Codice della carta</legend>
+      <button type="button" class="grande" id="f-scansiona">📷 Inquadra il codice a barre</button>
+      <label>Numero
+        <input id="f-codice" inputmode="text" placeholder="oppure scrivilo qui" autocapitalize="characters" spellcheck="false">
+      </label>
+      <label>Tipo di codice
+        <select id="f-formato">
+          <option value="auto">Automatico</option>
+          <option value="ean_13">EAN-13</option>
+          <option value="ean_8">EAN-8</option>
+          <option value="upc_a">UPC-A</option>
+          <option value="upc_e">UPC-E</option>
+          <option value="code_128">Code 128</option>
+          <option value="code_39">Code 39</option>
+          <option value="code_93">Code 93</option>
+          <option value="itf">ITF</option>
+          <option value="codabar">Codabar</option>
+          <option value="qr_code">QR code</option>
+          <option value="data_matrix">Data Matrix</option>
+          <option value="aztec">Aztec</option>
+          <option value="nessuno">Solo numero (senza codice)</option>
+        </select>
+      </label>
+      <div id="f-codice-vista" class="codice piccolo"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Negozio</legend>
+      <label>Nome del negozio
+        <input id="f-nome" required placeholder="Es. Esselunga">
+      </label>
+      <label>Nome della carta
+        <input id="f-carta" placeholder="Es. Fidaty">
+      </label>
+      <label>Categoria
+        <select id="f-categoria"></select>
+      </label>
+      <label>Intestata a
+        <input id="f-titolare" placeholder="Facoltativo, es. Anna">
+      </label>
+      <div class="colori" id="f-colori" role="radiogroup" aria-label="Colore"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Foto della carta</legend>
+      <p class="aiuto">Utili per le carte senza codice a barre o quando la cassa vuole vedere la tessera.</p>
+      <div class="foto-scelta">
+        <label class="foto-box" id="f-fronte-box"><input type="file" accept="image/*" id="f-fronte" hidden><span>Fronte</span></label>
+        <label class="foto-box" id="f-retro-box"><input type="file" accept="image/*" id="f-retro" hidden><span>Retro</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Note</legend>
+      <textarea id="f-note" rows="2" placeholder="PIN, punti, scadenza…"></textarea>
+    </fieldset>
+
+    <fieldset id="f-luoghi-box" hidden>
+      <legend>Negozi ricordati</legend>
+      <p class="aiuto" id="f-luoghi"></p>
+      <button type="button" class="secondario" id="f-dimentica">Dimentica questi negozi</button>
+    </fieldset>
+
+    <button type="button" class="pericolo" id="f-elimina" hidden>Elimina la carta</button>
+  </form>
+</section>
+
+<!-- Lettore di codici a barre -->
+<section id="v-scanner" class="foglio scanner" hidden>
+  <video id="s-video" playsinline muted></video>
+  <div class="mirino"><div></div></div>
+  <div class="scanner-testa">
+    <button class="chiudi chiaro" data-chiudi aria-label="Chiudi">✕</button>
+    <p>Inquadra il codice a barre della carta</p>
+  </div>
+  <div class="scanner-piede">
+    <label class="secondario chiaro">🖼 Da una foto<input type="file" accept="image/*" id="s-foto" hidden></label>
+  </div>
+</section>
+
+<!-- Impostazioni -->
+<section id="v-impostazioni" class="foglio" hidden>
+  <div class="foglio-testa">
+    <button class="chiudi" data-chiudi aria-label="Chiudi">✕</button>
+    <h2>Impostazioni</h2>
+  </div>
+  <div class="foglio-corpo modulo">
+    <fieldset>
+      <legend>Carta del negozio dove sei</legend>
+      <label class="interruttore"><input type="checkbox" id="i-avvio"><span>Cerca il negozio quando apro l'app</span></label>
+      <label class="interruttore"><input type="checkbox" id="i-apri"><span>Apri subito la carta se il negozio è uno solo</span></label>
+      <p class="aiuto">La posizione resta nel telefono. Per trovare i negozi qui intorno l'app chiede a OpenStreetMap
+        i negozi vicini, senza mandare nient'altro. Quando mostri una carta in un negozio, l'app se lo ricorda:
+        la volta dopo la propone anche senza internet. Il pulsante <b>📍 Sono qui</b> sulla carta fa lo stesso a mano.</p>
+    </fieldset>
+    <fieldset>
+      <legend>Copia delle carte</legend>
+      <p class="aiuto">Le carte stanno solo in questo telefono. Salva una copia (per esempio su Drive o in File)
+        per ritrovarle se cambi telefono, o per passarle a qualcuno di famiglia.</p>
+      <button type="button" class="secondario" id="i-esporta">Salva una copia</button>
+      <label class="secondario">Ripristina da una copia<input type="file" accept="application/json,.json" id="i-importa" hidden></label>
+      <p class="aiuto" id="i-ultima"></p>
+    </fieldset>
+    <fieldset>
+      <legend>Installare l'app</legend>
+      <p class="aiuto"><b>iPhone:</b> apri questa pagina con Safari, tocca <b>Condividi</b> (il quadrato con la freccia)
+        e poi <b>Aggiungi alla schermata Home</b>.</p>
+      <p class="aiuto"><b>Android:</b> scarica l'app da
+        <a href="https://github.com/sermar73-ux/carte-fedelta/releases/latest/download/CarteFedelta.apk">questo link</a>.</p>
+      <p class="aiuto">Consiglio: alla cassa alza la luminosità dello schermo, i lettori leggono meglio.</p>
+    </fieldset>
+    <p class="versione" id="i-versione"></p>
+  </div>
+</section>
+
+<div id="avviso" class="toast" role="status" hidden></div>
+
+<script src="android.js"></script>
+<script src="lib/JsBarcode.all.min.js"></script>
+<script src="catene.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,346 @@
+package it.sergio.carte
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Bundle
+import android.provider.MediaStore
+import android.util.Base64
+import android.view.WindowManager
+import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.core.content.FileProvider
+import androidx.webkit.WebViewAssetLoader
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * L'app è la pagina della cartella web/ (la stessa del sito per iPhone) dentro una WebView,
+ * con in più: lettore di codici ML Kit, posizione, luminosità al massimo sulla carta, condivisione.
+ */
+class MainActivity : Activity() {
+
+    private lateinit var web: WebView
+    private var pageReady = false
+
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var fileImages = false
+    private var cameraUri: Uri? = null
+    private var pendingWebCamera: PermissionRequest? = null
+    private var pendingGeo: Pair<String, GeolocationPermissions.Callback>? = null
+
+    private val scanner by lazy { BarcodeScanning.getClient() }
+
+    // La pagina arriva da un indirizzo https interno all'app: per la WebView è un sito sicuro,
+    // così fotocamera, posizione e archivio funzionano come su Chrome
+    private val assetLoader by lazy {
+        WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        web = WebView(this)
+        setContentView(web)
+
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.databaseEnabled = true
+        web.settings.setGeolocationEnabled(true)
+        web.settings.mediaPlaybackRequiresUserGesture = false
+        web.addJavascriptInterface(Bridge(), "AndroidApp")
+
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                assetLoader.shouldInterceptRequest(request.url)
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                if (!request.isForMainFrame || url.host == HOST) return false
+                if (url.host == SITE) { cardFragment(url).takeIf { it.isNotEmpty() }?.let { openFragment(it) }; return true }
+                // Gli altri link (per esempio quello dell'APK) si aprono nel browser
+                return try { startActivity(Intent(Intent.ACTION_VIEW, url)); true } catch (e: ActivityNotFoundException) { true }
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                pageReady = true
+            }
+        }
+
+        web.webChromeClient = object : WebChromeClient() {
+            // Fotocamera dal vivo per il lettore dei codici a barre
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread {
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE !in request.resources) { request.deny(); return@runOnUiThread }
+                    if (has(Manifest.permission.CAMERA)) request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                    else {
+                        pendingWebCamera?.deny()
+                        pendingWebCamera = request
+                        requestPermissions(arrayOf(Manifest.permission.CAMERA), PERM_CAMERA_WEB)
+                    }
+                }
+            }
+
+            // Posizione per proporre la carta del negozio dove sei
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                if (hasLocation()) { callback.invoke(origin, true, false); return }
+                pendingGeo?.let { it.second.invoke(it.first, false, false) }
+                pendingGeo = origin to callback
+                requestPermissions(
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                    PERM_LOCATION
+                )
+            }
+
+            // Foto della carta (fotocamera o galleria) e file della copia da ripristinare
+            override fun onShowFileChooser(view: WebView?, callback: ValueCallback<Array<Uri>>?, params: FileChooserParams?): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = callback
+                fileImages = params?.acceptTypes?.any { it.startsWith("image") } == true
+                return if (!fileImages) launch(pickIntent("*/*"))
+                else if (has(Manifest.permission.CAMERA)) launch(photoChooser(true))
+                else { requestPermissions(arrayOf(Manifest.permission.CAMERA), PERM_CAMERA_PHOTO); true }
+            }
+        }
+
+        if (savedInstanceState != null) web.restoreState(savedInstanceState)
+        else web.loadUrl(HOME + cardFragment(intent?.data))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val frag = cardFragment(intent.data)
+        if (frag.isNotEmpty()) openFragment(frag)
+    }
+
+    /** Una carta condivisa arriva come …/carte-fedelta/#carta=…: la pagina chiede se aggiungerla. */
+    private fun cardFragment(url: Uri?): String =
+        url?.takeIf { it.host == SITE }?.encodedFragment?.takeIf { it.startsWith("carta=") }?.let { "#$it" } ?: ""
+
+    private fun openFragment(frag: String) {
+        if (pageReady) web.evaluateJavascript("location.hash = " + JSONObject.quote(frag), null)
+        else web.loadUrl(HOME + frag)
+    }
+
+    /** Indietro chiude prima la carta o il modulo aperto; altrimenti esce come sempre. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!pageReady) { defaultBack(); return }
+        web.evaluateJavascript("(window.__indietro && window.__indietro()) ? 'y' : 'n'") { r ->
+            if (r != "\"y\"") defaultBack()
+        }
+    }
+
+    private fun defaultBack() {
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        web.saveState(outState)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        web.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+    }
+
+    private fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+    private fun hasLocation() = has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION)
+
+    private fun launch(intent: Intent): Boolean = try {
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, REQ_FILE)
+        true
+    } catch (e: Exception) {
+        fileCallback?.onReceiveValue(null)
+        fileCallback = null
+        false
+    }
+
+    private fun pickIntent(type: String): Intent =
+        Intent(Intent.ACTION_GET_CONTENT).apply {
+            this.type = type
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+
+    /** Scelta tra scattare una foto e prenderla dalla galleria. */
+    private fun photoChooser(withCamera: Boolean): Intent {
+        val chooser = Intent.createChooser(pickIntent("image/*"), "Foto della carta")
+        if (withCamera) chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf<android.os.Parcelable>(cameraIntent()))
+        else cameraUri = null
+        return chooser
+    }
+
+    private fun cameraIntent(): Intent {
+        val dir = File(cacheDir, "foto").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, "foto_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        cameraUri = uri
+        return Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQ_FILE) {
+            @Suppress("DEPRECATION")
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val cb = fileCallback ?: return
+        fileCallback = null
+        val picked = data?.data
+        val photo = cameraUri
+        cameraUri = null
+        val result: Array<Uri>? = when {
+            resultCode != RESULT_OK -> null
+            picked != null -> arrayOf(picked)
+            photo != null && fileImages -> arrayOf(photo)
+            else -> null
+        }
+        cb.onReceiveValue(result)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        val ok = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+        when (requestCode) {
+            PERM_CAMERA_WEB -> {
+                val req = pendingWebCamera ?: return
+                pendingWebCamera = null
+                if (ok) req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else req.deny()
+            }
+            // Senza permesso della fotocamera si sceglie una foto dalla galleria
+            PERM_CAMERA_PHOTO -> if (fileCallback != null) launch(photoChooser(ok))
+            PERM_LOCATION -> {
+                val (origin, cb) = pendingGeo ?: return
+                pendingGeo = null
+                cb.invoke(origin, ok, false)
+            }
+        }
+    }
+
+    private fun done(id: String, err: String?, value: String?) {
+        val js = "window.__androidDone && window.__androidDone(" +
+            listOf(id, err, value).joinToString(",") { if (it == null) "null" else JSONObject.quote(it) } + ")"
+        runOnUiThread { web.evaluateJavascript(js, null) }
+    }
+
+    private fun formatName(f: Int) = when (f) {
+        Barcode.FORMAT_EAN_13 -> "ean_13"
+        Barcode.FORMAT_EAN_8 -> "ean_8"
+        Barcode.FORMAT_UPC_A -> "upc_a"
+        Barcode.FORMAT_UPC_E -> "upc_e"
+        Barcode.FORMAT_CODE_128 -> "code_128"
+        Barcode.FORMAT_CODE_39 -> "code_39"
+        Barcode.FORMAT_CODE_93 -> "code_93"
+        Barcode.FORMAT_CODABAR -> "codabar"
+        Barcode.FORMAT_ITF -> "itf"
+        Barcode.FORMAT_QR_CODE -> "qr_code"
+        Barcode.FORMAT_DATA_MATRIX -> "data_matrix"
+        Barcode.FORMAT_PDF417 -> "pdf417"
+        Barcode.FORMAT_AZTEC -> "aztec"
+        else -> "unknown"
+    }
+
+    inner class Bridge {
+        @JavascriptInterface
+        fun leggiCodice(dataUrl: String, id: String) {
+            val bmp = try {
+                Base64.decode(dataUrl.substringAfter(","), Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            } catch (e: Exception) { null }
+            if (bmp == null) { done(id, "Immagine non valida", null); return }
+            scanner.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener { list ->
+                    val out = JSONArray()
+                    for (b in list) {
+                        val v = b.rawValue ?: continue
+                        out.put(JSONObject().put("v", v).put("f", formatName(b.format)))
+                    }
+                    done(id, null, out.toString())
+                }
+                .addOnFailureListener { e -> done(id, e.message ?: "Errore di lettura", null) }
+        }
+
+        /** Carta sullo schermo: luminosità al massimo e schermo sempre acceso, poi tutto come prima. */
+        @JavascriptInterface
+        fun schermo(on: Boolean) {
+            runOnUiThread {
+                val lp = window.attributes
+                lp.screenBrightness = if (on) 1f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = lp
+                if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+
+        @JavascriptInterface
+        fun posizioneConcessa(): Boolean = hasLocation()
+
+        @JavascriptInterface
+        fun condividiTesto(text: String, title: String) {
+            runOnUiThread {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                startActivity(Intent.createChooser(send, title.ifBlank { "Condividi" }))
+            }
+        }
+
+        /** La copia delle carte: si salva su Drive, in File o si manda a sé stessi. */
+        @JavascriptInterface
+        fun condividiFile(name: String, mime: String, base64: String, title: String) {
+            val dir = File(cacheDir, "copie").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            val file = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+            file.writeBytes(Base64.decode(base64, Base64.DEFAULT))
+            val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", file)
+            runOnUiThread {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = mime
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(send, title.ifBlank { "Salva la copia" }))
+            }
+        }
+    }
+
+    companion object {
+        private const val HOST = "appassets.androidplatform.net"
+        private const val HOME = "https://$HOST/assets/index.html"
+        private const val SITE = "sermar73-ux.github.io"
+        private const val REQ_FILE = 42
+        private const val PERM_CAMERA_WEB = 1
+        private const val PERM_CAMERA_PHOTO = 2
+        private const val PERM_LOCATION = 3
+    }
+}
