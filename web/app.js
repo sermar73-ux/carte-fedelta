@@ -2,7 +2,7 @@
 // Carte fedeltà — tutto resta nel telefono (IndexedDB). Funziona uguale sul sito (iPhone)
 // e dentro l'app Android, che aggiunge lettore ML Kit, luminosità e condivisione (android.js).
 
-const VERSIONE = '1.1';
+const VERSIONE = '1.1.1';
 const SITO = 'https://sermar73-ux.github.io/carte-fedelta/';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -351,7 +351,8 @@ async function mostraCarta(c, { auto = false } = {}) {
   c.usi = (c.usi || 0) + 1;
   c.ultimoUso = Date.now();
   archivio.salva(c);
-  if (!auto) imparaLuogo(c, false);
+  // Anche quando si apre da sola: così la volta dopo l'avviso all'arrivo sa già di questo negozio
+  imparaLuogo(c, false);
 }
 
 function aggiornaPreferita() {
