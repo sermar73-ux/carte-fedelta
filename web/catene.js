@@ -109,4 +109,4 @@ window.CATENE = [
 ];
 
 // Catene con il logo nella cartella loghi/ (da Wikimedia Commons, immagini libere)
-const LOGHI = {'avia': 1, 'bennet': 1, 'conad': 1, 'coop-ch': 1, 'coop-it': 1, 'crai': 1, 'decathlon': 1, 'despar': 1, 'dm': 1, 'douglas': 1, 'eni': 1, 'esselunga': 1, 'famila': 1, 'hm': 1, 'ikea': 1, 'iper': 1, 'iperal': 1, 'jysk': 1, 'kiko': 1, 'leroymerlin': 1, 'lidl': 1, 'mediamarkt': 1, 'migros': 1, 'ovs': 1, 'pam': 1, 'q8': 1, 'sephora': 1, 'spar-ch': 1, 'unieuro': 1, 'volg': 1};
+const LOGHI = {'avia': 1, 'bennet': 1, 'conad': 1, 'coop-ch': 1, 'coop-it': 1, 'crai': 1, 'decathlon': 1, 'despar': 1, 'dm': 1, 'douglas': 1, 'eni': 1, 'esselunga': 1, 'famila': 1, 'hm': 1, 'ikea': 1, 'iper': 1, 'iperal': 1, 'jysk': 1, 'kiko': 1, 'leroymerlin': 1, 'lidl': 1, 'mediamarkt': 1, 'migros': 1, 'ovs': 1, 'q8': 1, 'sephora': 1, 'spar-ch': 1, 'unieuro': 1, 'volg': 1};
