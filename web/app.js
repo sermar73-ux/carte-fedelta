@@ -2,7 +2,7 @@
 // Carte fedeltà — tutto resta nel telefono (IndexedDB). Funziona uguale sul sito (iPhone)
 // e dentro l'app Android, che aggiunge lettore ML Kit, luminosità e condivisione (android.js).
 
-const VERSIONE = '1.2';
+const VERSIONE = '1.3';
 const SITO = 'https://sermar73-ux.github.io/carte-fedelta/';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -41,7 +41,7 @@ const archivio = (() => {
 })();
 
 const IMP_KEY = 'carte.impostazioni';
-const imp = Object.assign({ avvio: true, apri: true, paese: '', arrivo: false }, JSON.parse(localStorage.getItem(IMP_KEY) || '{}'));
+const imp = Object.assign({ avvio: true, apri: true, paese: '', arrivo: false, loghi: true }, JSON.parse(localStorage.getItem(IMP_KEY) || '{}'));
 const salvaImp = () => localStorage.setItem(IMP_KEY, JSON.stringify(imp));
 
 let carte = [];
@@ -244,8 +244,23 @@ function stileTessera(c) {
   const col = c.colore || '#555555';
   return `--c:${col};--t:${c.testo || testoSu(col)}`;
 }
+// Logo del negozio (immagini libere di Wikimedia Commons, nella cartella loghi/)
+const logoDi = id => imp.loghi && id && LOGHI[id] ? 'loghi/' + id + '.webp' : '';
+// Se il logo non si carica resta il nome scritto
+const LOGO_KO = `onerror="const b=document.createElement('b');b.textContent=this.alt;this.replaceWith(b)"`;
 function htmlTessera(c, extra = '') {
   const nb = buoniAttivi(c).length;
+  if (imp.loghi) {
+    const col = c.colore || '#555555', logo = logoDi(c.catena);
+    // Su bianco il nome va nel colore del negozio, se si legge; altrimenti scuro
+    const inchiostro = testoSu(col) === '#FFFFFF' ? col : '#333333';
+    return `<button class="tessera chiara" data-id="${esc(c.id)}" style="${stileTessera(c)};--n:${inchiostro}">
+    ${c.preferita ? '<span class="stella" aria-label="Preferita">★</span>' : ''}
+    <span class="logo">${logo ? `<img src="${logo}" alt="${esc(c.nome)}" ${LOGO_KO}>` : `<b>${esc(c.nome)}</b>`}</span>
+    <span class="fascia"><span><small>${c.titolare ? `<span class="chi">👤 ${esc(c.titolare)}</span> · ` : ''}${esc(c.carta || (logo ? c.nome : 'Carta fedeltà'))}</small>${extra}</span>
+      ${nb ? `<span class="badge" aria-label="${nb} buoni">🎟 ${nb}</span>` : ''}</span>
+  </button>`;
+  }
   return `<button class="tessera" data-id="${esc(c.id)}" style="${stileTessera(c)}">
     ${c.preferita ? '<span class="stella" aria-label="Preferita">★</span>' : ''}
     <b>${esc(c.nome)}</b>
@@ -496,7 +511,8 @@ function disegnaCatene() {
     if (!cs.length) return '';
     return `<h3>${k.icona} ${esc(k.nome)}</h3><div class="blocco">${cs.map(c => `
       <button class="riga-catena" data-catena="${c.id}">
-        <span class="pastiglia" style="--c:${c.colore};--t:${c.testo || testoSu(c.colore)}">${esc(sigla(c.nome))}</span>
+        ${logoDi(c.id) ? `<span class="pastiglia con-logo"><img src="${logoDi(c.id)}" alt="${esc(sigla(c.nome))}" ${LOGO_KO}></span>`
+          : `<span class="pastiglia" style="--c:${c.colore};--t:${c.testo || testoSu(c.colore)}">${esc(sigla(c.nome))}</span>`}
         <span><b>${esc(c.nome)}</b><small>${esc(c.carta)} · ${c.paesi.map(p => p === 'IT' ? '🇮🇹' : '🇨🇭').join(' ')}</small></span>
       </button>`).join('')}</div>`;
   }).join('');
@@ -941,6 +957,7 @@ document.addEventListener('visibilitychange', () => {
 $('#btn-impostazioni').addEventListener('click', () => {
   $('#i-avvio').checked = imp.avvio;
   $('#i-apri').checked = imp.apri;
+  $('#i-loghi').checked = imp.loghi;
   $('#i-arrivo-box').hidden = !(IN_APP && window.AndroidApp.statoAvvisi);
   $('#i-comandi-box').hidden = IN_APP;
   if (IN_APP && window.AndroidApp.statoAvvisi) aggiornaStatoAvvisi();
@@ -951,6 +968,7 @@ $('#btn-impostazioni').addEventListener('click', () => {
 });
 $('#i-avvio').addEventListener('change', e => { imp.avvio = e.target.checked; salvaImp(); });
 $('#i-apri').addEventListener('change', e => { imp.apri = e.target.checked; salvaImp(); });
+$('#i-loghi').addEventListener('change', e => { imp.loghi = e.target.checked; salvaImp(); disegnaLista(); $('#vicino').hidden = true; });
 
 $('#i-esporta').addEventListener('click', salvaCopia);
 async function salvaCopia() {

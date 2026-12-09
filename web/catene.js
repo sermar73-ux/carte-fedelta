@@ -107,3 +107,6 @@ window.CATENE = [
   { id: 'migrol', nome: 'Migrol', carta: 'Cumulus', paesi: ['CH'], cat: 'auto', colore: '#FF6600', m: ['^migrol$', '^migrolservice'] },
   { id: 'avia', nome: 'Avia', carta: 'Carta Avia', paesi: ['CH'], cat: 'auto', colore: '#E30613', m: ['^avia'] }
 ];
+
+// Catene con il logo nella cartella loghi/ (da Wikimedia Commons, immagini libere)
+const LOGHI = { esselunga: 1, lidl: 1, migros: 1, "coop-ch": 1 };

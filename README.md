@@ -37,6 +37,8 @@ Catene italiane e svizzere già pronte (Esselunga, Conad, Coop, Migros, Coop Sup
   ricordato (max 95); dopo 45 secondi di sosta arriva la notifica, la stessa carta al massimo ogni 3 ore.
   Per le carte che servono già all'ingresso (es. lettore della spesa veloce Esselunga/Coop) c'è, nella carta,
   l'interruttore «Mi serve appena entro»: l'avviso parte subito all'arrivo (recinto di 150 m, senza attesa).
+- **Loghi dei negozi** sulle carte (⚙ → «Mostra i loghi dei negozi»): logo sopra e fascia colorata sotto, come la tessera vera.
+  I loghi sono in `web/loghi/` (immagini libere di Wikimedia Commons, rifilate); i negozi senza logo mostrano il nome.
   Serve la posizione «Consenti sempre». Codice in `Avvisi.kt`.
 - **Scorciatoie:** tenendo premuta l'icona compaiono le 3 carte più usate (`Scorciatoie.kt`).
 
