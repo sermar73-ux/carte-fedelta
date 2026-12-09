@@ -2,7 +2,7 @@
 // Carte fedeltà — tutto resta nel telefono (IndexedDB). Funziona uguale sul sito (iPhone)
 // e dentro l'app Android, che aggiunge lettore ML Kit, luminosità e condivisione (android.js).
 
-const VERSIONE = '1.3.1';
+const VERSIONE = '1.3.2';
 const SITO = 'https://sermar73-ux.github.io/carte-fedelta/';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
