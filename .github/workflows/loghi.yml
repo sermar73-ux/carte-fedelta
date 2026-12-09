@@ -1,0 +1,44 @@
+name: Scarica i loghi
+
+# Scarica da Wikimedia Commons i loghi elencati in strumenti/loghi.txt (id|nome del file)
+# e li salva, originali, in strumenti/loghi-orig/ su questo stesso ramo.
+on:
+  push:
+    branches: [ loghi-sorgenti ]
+    paths: [ 'strumenti/loghi.txt', '.github/workflows/loghi.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scarica:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scarica
+        run: |
+          mkdir -p strumenti/loghi-orig
+          UA="CarteFedelta-build/1.0 (GitHub Actions; logo cache for a personal loyalty-card app)"
+          while IFS='|' read -r id file; do
+            [ -z "$id" ] && continue
+            nome="${file// /_}"
+            h=$(printf '%s' "$nome" | md5sum | cut -c1-32)
+            ext="${nome##*.}"; ext="${ext,,}"
+            url="https://upload.wikimedia.org/wikipedia/commons/${h:0:1}/${h:0:2}/$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' "$nome")"
+            for t in 1 2 3 4 5; do
+              code=$(curl -sS -A "$UA" -o "strumenti/loghi-orig/$id.$ext" -w '%{http_code}' "$url")
+              [ "$code" != 429 ] && break; sleep $((t * 10))
+            done
+            echo "$id $code $file"
+            [ "$code" = 200 ] || rm -f "strumenti/loghi-orig/$id.$ext"
+            sleep 1
+          done < strumenti/loghi.txt
+          ls strumenti/loghi-orig | wc -l
+      - name: Salva nel ramo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add strumenti/loghi-orig
+          git commit -m "Loghi originali da Wikimedia Commons" || echo "niente di nuovo"
+          git push
