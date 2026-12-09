@@ -92,6 +92,7 @@ object Notifiche {
 /** Avviso all'arrivo: un recinto virtuale attorno a ogni negozio dove hai già usato una carta. */
 object Arrivo {
     private const val RAGGIO = 120f            // metri
+    private const val RAGGIO_INGRESSO = 150f   // carte da avere già all'ingresso: l'avviso parte nel parcheggio
     private const val SOSTA = 45_000           // ms dentro il negozio prima dell'avviso: chi passa davanti in auto non lo riceve
     private const val MAX = 95                 // Android ne permette 100 per app
     private const val PAUSA = 3 * 3600_000L    // la stessa carta al massimo ogni 3 ore
@@ -110,7 +111,8 @@ object Arrivo {
     fun aggiorna(c: Context, forza: Boolean = false) {
         val o = Dati.leggi(c)
         val attivo = o?.optBoolean("arrivo") == true && posizione(c)
-        val luoghi = mutableListOf<Triple<String, Double, Double>>()
+        data class Recinto(val id: String, val lat: Double, val lon: Double, val ingresso: Boolean)
+        val luoghi = mutableListOf<Recinto>()
         if (attivo) {
             val arr = o!!.optJSONArray("carte")
             val tutte = (0 until (arr?.length() ?: 0)).mapNotNull { arr!!.optJSONObject(it) }.sortedByDescending { it.optLong("punti") }
@@ -118,11 +120,11 @@ object Arrivo {
                 val ls = x.optJSONArray("luoghi") ?: continue
                 for (i in 0 until ls.length()) {
                     val l = ls.optJSONObject(i) ?: continue
-                    if (luoghi.size < MAX) luoghi += Triple(x.optString("id") + "#" + i, l.optDouble("lat"), l.optDouble("lon"))
+                    if (luoghi.size < MAX) luoghi += Recinto(x.optString("id") + "#" + i, l.optDouble("lat"), l.optDouble("lon"), x.optBoolean("ingresso"))
                 }
             }
         }
-        val firma = luoghi.joinToString("|") { "${it.first}:${it.second}:${it.third}" } + sempre(c)
+        val firma = luoghi.joinToString("|") { "${it.id}:${it.lat}:${it.lon}:${it.ingresso}" } + sempre(c)
         val p = Dati.prefs(c)
         if (!forza && p.getString("recinti", null) == firma) return
         val client = LocationServices.getGeofencingClient(c)
@@ -130,11 +132,12 @@ object Arrivo {
             if (luoghi.isEmpty()) { p.edit().putString("recinti", firma).apply(); return@addOnCompleteListener }
             val req = GeofencingRequest.Builder()
                 .setInitialTrigger(0)
-                .addGeofences(luoghi.map { (id, lat, lon) ->
-                    Geofence.Builder().setRequestId(id).setCircularRegion(lat, lon, RAGGIO)
-                        .setExpirationDuration(Geofence.NEVER_EXPIRE)
-                        .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_DWELL)
-                        .setLoiteringDelay(SOSTA).build()
+                .addGeofences(luoghi.map { r ->
+                    val b = Geofence.Builder().setRequestId(r.id).setExpirationDuration(Geofence.NEVER_EXPIRE)
+                    // «Mi serve appena entro»: avviso all'arrivo; le altre aspettano la sosta nel negozio
+                    if (r.ingresso) b.setCircularRegion(r.lat, r.lon, RAGGIO_INGRESSO).setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER)
+                    else b.setCircularRegion(r.lat, r.lon, RAGGIO).setTransitionTypes(Geofence.GEOFENCE_TRANSITION_DWELL).setLoiteringDelay(SOSTA)
+                    b.build()
                 }).build()
             try {
                 client.addGeofences(req, intento(c))
@@ -165,7 +168,8 @@ object Arrivo {
 class ArrivoReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ev = GeofencingEvent.fromIntent(intent) ?: return
-        if (ev.hasError() || ev.geofenceTransition != Geofence.GEOFENCE_TRANSITION_DWELL) return
+        if (ev.hasError()) return
+        if (ev.geofenceTransition != Geofence.GEOFENCE_TRANSITION_DWELL && ev.geofenceTransition != Geofence.GEOFENCE_TRANSITION_ENTER) return
         val ids = ev.triggeringGeofences?.map { it.requestId.substringBefore('#') }?.distinct() ?: return
         Arrivo.arrivato(context, ids)
     }

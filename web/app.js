@@ -2,7 +2,7 @@
 // Carte fedeltà — tutto resta nel telefono (IndexedDB). Funziona uguale sul sito (iPhone)
 // e dentro l'app Android, che aggiunge lettore ML Kit, luminosità e condivisione (android.js).
 
-const VERSIONE = '1.1.1';
+const VERSIONE = '1.2';
 const SITO = 'https://sermar73-ux.github.io/carte-fedelta/';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -543,6 +543,8 @@ function apriModulo(c, base) {
   $('#f-categoria').value = bozza.categoria || 'altro';
   $('#f-titolare').value = bozza.titolare || '';
   $('#f-note').value = bozza.note || '';
+  $('#f-ingresso').checked = !!bozza.ingresso;
+  $('#f-ingresso-box').hidden = !IN_APP;
   $('#f-elimina').hidden = !c;
   $('#f-comandi-box').hidden = IN_APP;
   $('.come', $('#v-modulo')).open = false;
@@ -563,6 +565,7 @@ function leggiModulo() {
   bozza.categoria = $('#f-categoria').value;
   bozza.titolare = $('#f-titolare').value.trim();
   bozza.note = $('#f-note').value.trim();
+  bozza.ingresso = $('#f-ingresso').checked;
 }
 
 let anteprimaTimer;
@@ -1245,7 +1248,7 @@ function sincronizzaApp() {
       carte: carte.map(c => ({
         id: c.id, nome: c.nome, carta: c.carta || '', titolare: c.titolare || '', colore: c.colore || '#555555',
         testo: c.testo || testoSu(c.colore || '#555555'), punti: punteggio(c),
-        luoghi: (c.luoghi || []).map(l => ({ lat: l.lat, lon: l.lon })),
+        luoghi: (c.luoghi || []).map(l => ({ lat: l.lat, lon: l.lon })), ingresso: !!c.ingresso,
         buoni: buoniAttivi(c).filter(b => b.scadenza).map(b => ({ id: b.id, nome: b.nome || 'Buono', scadenza: b.scadenza }))
       }))
     };
