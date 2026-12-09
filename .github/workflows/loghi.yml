@@ -22,17 +22,18 @@ jobs:
           UA="CarteFedelta-build/1.0 (GitHub Actions; logo cache for a personal loyalty-card app)"
           while IFS='|' read -r id file; do
             [ -z "$id" ] && continue
+            ls strumenti/loghi-orig/"$id".* >/dev/null 2>&1 && continue   # già scaricato
             nome="${file// /_}"
             h=$(printf '%s' "$nome" | md5sum | cut -c1-32)
             ext="${nome##*.}"; ext="${ext,,}"
             url="https://upload.wikimedia.org/wikipedia/commons/${h:0:1}/${h:0:2}/$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' "$nome")"
             for t in 1 2 3 4 5; do
-              code=$(curl -sS -A "$UA" -o "strumenti/loghi-orig/$id.$ext" -w '%{http_code}' "$url")
-              [ "$code" != 429 ] && break; sleep $((t * 10))
+              code=$(curl -sS --max-time 60 -A "$UA" -o "strumenti/loghi-orig/$id.$ext" -w '%{http_code}' "$url")
+              [ "$code" != 429 ] && break; sleep $((t * 60))
             done
             echo "$id $code $file"
             [ "$code" = 200 ] || rm -f "strumenti/loghi-orig/$id.$ext"
-            sleep 1
+            sleep 20
           done < strumenti/loghi.txt
           ls strumenti/loghi-orig | wc -l
       - name: Salva nel ramo

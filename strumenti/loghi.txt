@@ -1,7 +1,6 @@
 esselunga|Esselunga logo.png
 conad|Italian Conad Logo Italia.png
 coop-it|Coop Italia logo.svg
-carrefour|Carrefour logo.svg
 lidl|Lidl-Logo.svg
 pam|Logo panorama PAM.svg
 despar|DESPAR-Logo.svg
