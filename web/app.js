@@ -2,7 +2,8 @@
 // Carte fedeltà — tutto resta nel telefono (IndexedDB). Funziona uguale sul sito (iPhone)
 // e dentro l'app Android, che aggiunge lettore ML Kit, luminosità e condivisione (android.js).
 
-const VERSIONE = '1.0';
+const VERSIONE = '1.1';
+const SITO = 'https://sermar73-ux.github.io/carte-fedelta/';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const IN_APP = !!window.__android;
@@ -34,19 +35,21 @@ const archivio = (() => {
   }
   return {
     tutte: () => op('readonly', s => s.getAll()),
-    salva: c => op('readwrite', s => s.put(c)),
-    elimina: id => op('readwrite', s => s.delete(id))
+    salva: c => op('readwrite', s => s.put(c)).finally(sincronizzaApp),
+    elimina: id => op('readwrite', s => s.delete(id)).finally(sincronizzaApp)
   };
 })();
 
 const IMP_KEY = 'carte.impostazioni';
-const imp = Object.assign({ avvio: true, apri: true, paese: '' }, JSON.parse(localStorage.getItem(IMP_KEY) || '{}'));
+const imp = Object.assign({ avvio: true, apri: true, paese: '', arrivo: false }, JSON.parse(localStorage.getItem(IMP_KEY) || '{}'));
 const salvaImp = () => localStorage.setItem(IMP_KEY, JSON.stringify(imp));
 
 let carte = [];
 let filtro = 'tutte';
 
 const catena = id => CATENE.find(c => c.id === id);
+// Le carte dello stesso negozio (la tua, quella di tua moglie…) stanno insieme
+const chiave = c => c.catena || normalizza(c.nome);
 const categoria = id => CATEGORIE.find(c => c.id === id) || CATEGORIE[CATEGORIE.length - 1];
 const nuovoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -242,15 +245,25 @@ function stileTessera(c) {
   return `--c:${col};--t:${c.testo || testoSu(col)}`;
 }
 function htmlTessera(c, extra = '') {
+  const nb = buoniAttivi(c).length;
   return `<button class="tessera" data-id="${esc(c.id)}" style="${stileTessera(c)}">
     ${c.preferita ? '<span class="stella" aria-label="Preferita">★</span>' : ''}
     <b>${esc(c.nome)}</b>
-    <span>${c.titolare ? `<span class="chi">${esc(c.titolare)}</span>` : ''}<small>${esc(c.carta || '')}</small>${extra}</span>
+    <span>${c.titolare ? `<span class="chi">👤 ${esc(c.titolare)}</span>` : ''}<small>${esc(c.carta || '')}</small>${extra}</span>
+    ${nb ? `<span class="badge" aria-label="${nb} buoni">🎟 ${nb}</span>` : ''}
   </button>`;
 }
 
+const punteggio = c => (c.preferita ? 1e6 : 0) + (c.usi || 0);
 function ordina(a, b) {
-  return (b.preferita ? 1 : 0) - (a.preferita ? 1 : 0) || (b.usi || 0) - (a.usi || 0) || a.nome.localeCompare(b.nome, 'it');
+  return punteggio(b) - punteggio(a) || a.nome.localeCompare(b.nome, 'it') || String(a.titolare || '').localeCompare(String(b.titolare || ''), 'it');
+}
+// Ordine per uso, ma le carte dello stesso negozio una vicina all'altra
+function ordinaGruppi(cs) {
+  const gruppi = new Map();
+  cs.forEach(c => { const k = chiave(c); if (!gruppi.has(k)) gruppi.set(k, []); gruppi.get(k).push(c); });
+  return [...gruppi.values()].map(g => g.sort(ordina))
+    .sort((a, b) => punteggio(b[0]) - punteggio(a[0]) || a[0].nome.localeCompare(b[0].nome, 'it')).flat();
 }
 
 function disegnaFiltri() {
@@ -268,6 +281,8 @@ function disegnaFiltri() {
 
 function disegnaLista() {
   disegnaFiltri();
+  disegnaScadenze();
+  disegnaPromemoria();
   const q = normalizza($('#cerca').value);
   const lista = $('#lista');
   if (!carte.length) {
@@ -279,7 +294,7 @@ function disegnaLista() {
   if (filtro === 'preferite') scelte = scelte.filter(c => c.preferita);
   else if (filtro !== 'tutte') scelte = scelte.filter(c => c.categoria === filtro);
   if (!scelte.length) { lista.innerHTML = `<div class="vuoto">Nessuna carta trovata.</div>`; return; }
-  const gruppi = CATEGORIE.map(k => [k, scelte.filter(c => c.categoria === k.id).sort(ordina)]).filter(g => g[1].length);
+  const gruppi = CATEGORIE.map(k => [k, ordinaGruppi(scelte.filter(c => c.categoria === k.id))]).filter(g => g[1].length);
   lista.innerHTML = gruppi.map(([k, cs]) => `<section class="gruppo">
       ${gruppi.length > 1 || filtro === 'tutte' ? `<h3>${k.icona} ${esc(k.nome)}</h3>` : ''}
       <div class="griglia">${cs.map(c => htmlTessera(c)).join('')}</div></section>`).join('');
@@ -314,7 +329,8 @@ async function tieniAcceso(si) {
 async function mostraCarta(c, { auto = false } = {}) {
   const giaAperta = pila.length && pila[pila.length - 1].el.id === 'v-mostra';
   inMostra = c;
-  const v = $('#v-mostra');
+  $('.mostra-corpo', $('#v-mostra')).scrollTop = 0;
+  $('.mostra-azioni', $('#v-mostra')).hidden = !!c.temp;
   $('#m-testa').setAttribute('style', stileTessera(c));
   $('#m-nome').textContent = c.nome;
   $('#m-carta').textContent = [c.carta, c.titolare].filter(Boolean).join(' · ');
@@ -324,10 +340,14 @@ async function mostraCarta(c, { auto = false } = {}) {
   $('#m-foto').innerHTML = [c.fronte, c.retro].filter(Boolean).map(f => `<img src="${f}" alt="Foto della carta">`).join('');
   aggiornaPreferita();
   aggiornaLuogo();
+  disegnaFamiglia(c);
+  disegnaBuoni(c);
+  disegnaSpesa(c);
   if (!giaAperta) apriFoglio('v-mostra', () => { inMostra = null; tieniAcceso(false); });
   const ok = await disegnaCodice($('#m-codice'), c.codice, formatoDi(c));
   if (!ok && !c.fronte && c.codice && formatoDi(c) !== 'nessuno') avviso('Codice non disegnabile: mostra il numero alla cassa');
   tieniAcceso(true);
+  if (c.temp) return;
   c.usi = (c.usi || 0) + 1;
   c.ultimoUso = Date.now();
   archivio.salva(c);
@@ -341,7 +361,48 @@ function aggiornaPreferita() {
 }
 function aggiornaLuogo() {
   const n = (inMostra.luoghi || []).length;
-  $('#m-luogo').textContent = n ? `📍 La propongo da sola in ${n === 1 ? '1 negozio' : n + ' negozi'}` : '';
+  $('#m-luogo').textContent = inMostra.temp ? 'Aperta dal link: per i buoni e le altre funzioni apri l\'app' :
+    n ? `📍 La propongo da sola in ${n === 1 ? '1 negozio' : n + ' negozi'}` : '';
+}
+
+function disegnaFamiglia(c) {
+  const box = $('#m-famiglia');
+  const tutte = c.temp ? [] : carte.filter(x => chiave(x) === chiave(c)).sort(ordina);
+  if (tutte.length < 2) { box.hidden = true; return; }
+  box.hidden = false;
+  box.setAttribute('style', stileTessera(c));
+  box.innerHTML = `<span>Carte ${esc(c.nome)} di famiglia</span>` + tutte.map(x =>
+    `<button data-fam="${esc(x.id)}" aria-pressed="${x.id === c.id}">👤 ${esc(x.titolare || x.carta || x.nome)}</button>`).join('');
+}
+$('#m-famiglia').addEventListener('click', e => {
+  const b = e.target.closest('[data-fam]');
+  if (!b || b.getAttribute('aria-pressed') === 'true') return;
+  const c = carte.find(x => x.id === b.dataset.fam);
+  if (c) mostraCarta(c, { auto: true });
+});
+
+// ——— Lista della spesa di "Scadenze alimenti" ———
+// Sul sito le due app hanno lo stesso indirizzo e quindi lo stesso archivio; nell'app Android si apre Scadenze.
+function listaSpesa() {
+  try {
+    const d = JSON.parse(localStorage.getItem('casa.v1') || 'null');
+    return (d && Array.isArray(d.shop) ? d.shop : []).filter(x => x && !x.done && x.name);
+  } catch (e) { return []; }
+}
+function disegnaSpesa(c) {
+  const box = $('#m-spesa');
+  const superm = c.categoria === 'super';
+  const app = IN_APP && window.AndroidApp.scadenzeInstallata && window.AndroidApp.scadenzeInstallata();
+  const lista = IN_APP ? [] : listaSpesa();
+  if (!superm || c.temp || (!app && !lista.length)) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `<h4>🛒 Lista della spesa</h4>` +
+    (lista.length ? `<p>${lista.slice(0, 12).map(x => esc(x.name)).join(', ')}${lista.length > 12 ? '…' : ''}</p>` : '') +
+    `<button id="m-apri-spesa">${app ? 'Apri la lista in Scadenze' : 'Apri la lista completa'}</button>`;
+  $('#m-apri-spesa').onclick = () => {
+    if (app) window.AndroidApp.apriSpesa();
+    else window.open('https://sermar73-ux.github.io/scadenze-alimenti/#lista', '_blank');
+  };
 }
 
 $('#m-preferita').addEventListener('click', async () => {
@@ -365,10 +426,14 @@ $('#m-numero').addEventListener('click', async () => {
 });
 
 // Condividere una carta con un amico o in famiglia: un link che la aggiunge
+const inB64 = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const daB64 = s => JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/')))));
 function linkCarta(c) {
-  const dati = { n: c.nome, k: c.carta, g: c.catena, c: c.codice, f: c.formato, o: c.colore, t: c.categoria };
-  const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(dati)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return 'https://sermar73-ux.github.io/carte-fedelta/#carta=' + b64;
+  return SITO + '#carta=' + inB64({ n: c.nome, k: c.carta, g: c.catena, c: c.codice, f: c.formato, o: c.colore, t: c.categoria });
+}
+// Link per l'app Comandi di iPhone: contiene tutto il necessario per mostrare la carta, anche in Safari
+function linkComandi(c) {
+  return SITO + '#mostra=' + inB64({ n: c.nome, k: c.carta, c: c.codice, f: formatoDi(c), o: c.colore, x: c.testo || undefined, h: c.titolare || undefined });
 }
 $('#m-condividi').addEventListener('click', async () => {
   const c = inMostra;
@@ -381,12 +446,31 @@ $('#m-condividi').addEventListener('click', async () => {
 });
 
 async function riceviLink() {
-  const m = location.hash.match(/carta=([A-Za-z0-9_-]+)/);
-  if (!m) return;
+  const h = location.hash;
+  const apri = h.match(/apri=([A-Za-z0-9]+)(?:&b=([A-Za-z0-9]+))?/);
+  const mostra = h.match(/mostra=([A-Za-z0-9_-]+)/);
+  const m = h.match(/carta=([A-Za-z0-9_-]+)/);
+  if (!apri && !mostra && !m) return;
   history.replaceState(null, '', location.pathname + location.search);
+  while (pila.length) chiudiFoglio(true);
+  if (apri) {   // dalle notifiche e dalle scorciatoie dell'app Android
+    const c = carte.find(x => x.id === apri[1]);
+    if (!c) return;
+    const b = apri[2] && (c.buoni || []).find(x => x.id === apri[2]);
+    if (b) mostraBuono(c, b); else mostraCarta(c, { auto: true });
+    return;
+  }
+  if (mostra) {   // dall'automazione di Comandi
+    try {
+      const d = daB64(mostra[1]);
+      const mia = carte.find(x => x.codice === d.c && normalizza(x.nome) === normalizza(d.n)) || carte.find(x => x.codice === d.c);
+      mostraCarta(mia || { id: 'link', temp: true, nome: d.n || 'Carta', carta: d.k || '', codice: String(d.c || ''), formato: d.f || 'auto',
+        colore: d.o || '#555555', testo: d.x, titolare: d.h, categoria: 'altro' });
+    } catch (e) { avviso('Link della carta non valido'); }
+    return;
+  }
   try {
-    const b = m[1].replace(/-/g, '+').replace(/_/g, '/');
-    const d = JSON.parse(decodeURIComponent(escape(atob(b))));
+    const d = daB64(m[1]);
     if (!d.c) return;
     const gia = carte.find(x => x.codice === d.c);
     if (gia) { avviso('Hai già questa carta'); mostraCarta(gia); return; }
@@ -459,6 +543,8 @@ function apriModulo(c, base) {
   $('#f-titolare').value = bozza.titolare || '';
   $('#f-note').value = bozza.note || '';
   $('#f-elimina').hidden = !c;
+  $('#f-comandi-box').hidden = IN_APP;
+  $('.come', $('#v-modulo')).open = false;
   disegnaColori();
   disegnaFoto();
   disegnaLuoghi();
@@ -771,7 +857,14 @@ async function doveSono(manuale) {
   }
 }
 
-function apriAutomatica(lista) {
+function apriAutomatica(tutte) {
+  // Più carte dello stesso negozio contano come una: si apre la più usata, le altre sono un tocco più in là
+  const lista = [];
+  tutte.forEach(v => {
+    const i = lista.findIndex(u => chiave(u.c) === chiave(v.c));
+    if (i < 0) lista.push(v);
+    else if (punteggio(v.c) > punteggio(lista[i].c)) lista[i] = { ...v, d: Math.min(v.d, lista[i].d), fonte: lista[i].fonte === 'memo' ? 'memo' : v.fonte };
+  });
   const [primo, secondo] = lista;
   const vicino = primo.fonte === 'memo' || primo.d <= APRI_SUBITO;
   const chiaro = !secondo || (secondo.d > primo.d * 2.5 && secondo.fonte !== 'memo') || (primo.fonte === 'memo' && secondo.fonte !== 'memo');
@@ -844,6 +937,9 @@ document.addEventListener('visibilitychange', () => {
 $('#btn-impostazioni').addEventListener('click', () => {
   $('#i-avvio').checked = imp.avvio;
   $('#i-apri').checked = imp.apri;
+  $('#i-arrivo-box').hidden = !(IN_APP && window.AndroidApp.statoAvvisi);
+  $('#i-comandi-box').hidden = IN_APP;
+  if (IN_APP && window.AndroidApp.statoAvvisi) aggiornaStatoAvvisi();
   const u = localStorage.getItem('carte.ultimaCopia');
   $('#i-ultima').textContent = u ? 'Ultima copia: ' + new Date(+u).toLocaleDateString('it-IT') : '';
   $('#i-versione').textContent = `Carte fedeltà ${VERSIONE} · ${carte.length} carte${IN_APP ? ' · app Android' : ''}`;
@@ -852,7 +948,8 @@ $('#btn-impostazioni').addEventListener('click', () => {
 $('#i-avvio').addEventListener('change', e => { imp.avvio = e.target.checked; salvaImp(); });
 $('#i-apri').addEventListener('change', e => { imp.apri = e.target.checked; salvaImp(); });
 
-$('#i-esporta').addEventListener('click', async () => {
+$('#i-esporta').addEventListener('click', salvaCopia);
+async function salvaCopia() {
   const dati = JSON.stringify({ app: 'carte-fedelta', versione: 1, data: new Date().toISOString(), carte }, null, 1);
   const nome = `carte-fedelta-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([dati], nome, { type: 'application/json' });
@@ -865,8 +962,10 @@ $('#i-esporta').addEventListener('click', async () => {
     }
     localStorage.setItem('carte.ultimaCopia', Date.now());
     $('#i-ultima').textContent = 'Ultima copia: oggi';
+    disegnaPromemoria();
+    sincronizzaApp();
   } catch (e) { if (e.name !== 'AbortError') avviso('Copia non riuscita'); }
-});
+}
 $('#i-importa').addEventListener('change', async e => {
   const f = e.target.files[0];
   e.target.value = '';
@@ -884,6 +983,294 @@ $('#i-importa').addEventListener('change', async e => {
     disegnaLista();
     avviso(agg ? `Aggiunte ${agg} carte` : 'Avevi già tutte queste carte');
   } catch (err) { avviso('File non valido'); }
+});
+
+// ————————————————————————— Buoni sconto —————————————————————————
+
+const oggi0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const giorniA = data => data ? Math.round((new Date(data + 'T00:00') - oggi0()) / 864e5) : null;
+const buoniAttivi = c => (c.buoni || []).filter(b => !b.usato && (b.scadenza ? giorniA(b.scadenza) >= 0 : true));
+function quando(d) {
+  if (d === null) return '';
+  if (d < 0) return 'scaduto';
+  if (d === 0) return 'scade oggi';
+  if (d === 1) return 'scade domani';
+  if (d <= 30) return `tra ${d} giorni`;
+  return 'fino al ' + new Date(Date.now() + d * 864e5).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+}
+function htmlBuono(c, b, conCarta = false) {
+  const d = giorniA(b.scadenza);
+  const cls = d !== null && d < 0 ? 'scaduto' : d !== null && d <= 3 ? 'urgente' : '';
+  return `<button class="buono ${cls}" data-carta="${esc(c.id)}" data-buono="${esc(b.id)}">
+    <span class="tag">🎟</span>
+    <span><b>${esc(b.nome || 'Buono')}</b>${conCarta ? `<small>${esc(c.nome)}${c.titolare ? ' · ' + esc(c.titolare) : ''}</small>` : b.note ? `<small>${esc(b.note)}</small>` : ''}</span>
+    <span class="quando">${esc(quando(d))}</span>
+  </button>`;
+}
+function disegnaBuoni(c) {
+  const box = $('#m-buoni');
+  if (c.temp) { box.innerHTML = ''; return; }
+  const tutti = (c.buoni || []).filter(b => !b.usato)
+    .sort((a, b) => (a.scadenza || '9999') < (b.scadenza || '9999') ? -1 : 1);
+  box.innerHTML = `<h4><span>Buoni sconto${tutti.length ? ' (' + tutti.length + ')' : ''}</span><button id="m-nuovo-buono">+ Buono</button></h4>` +
+    (tutti.length ? tutti.map(b => htmlBuono(c, b)).join('') : '<p class="nessuno">Nessun buono. Salva qui coupon e sconti con la scadenza: ti avviso prima che scadano.</p>');
+  $('#m-nuovo-buono').onclick = () => apriModuloBuono(c, null);
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('.buono[data-buono]');
+  if (!t) return;
+  const c = carte.find(x => x.id === t.dataset.carta);
+  const b = c && (c.buoni || []).find(x => x.id === t.dataset.buono);
+  if (b) mostraBuono(c, b);
+});
+
+let buonoC = null, buonoB = null;
+async function mostraBuono(c, b) {
+  buonoC = c; buonoB = b;
+  $('#b-testa').setAttribute('style', stileTessera(c));
+  $('#b-titolo').textContent = b.nome || 'Buono';
+  $('#b-carta').textContent = [c.nome, c.carta, c.titolare].filter(Boolean).join(' · ');
+  const d = giorniA(b.scadenza);
+  $('#b-scadenza').textContent = d === null ? '' : d < 0 ? 'Scaduto il ' + new Date(b.scadenza).toLocaleDateString('it-IT')
+    : (quando(d).replace(/^tra/, 'Scade tra').replace(/^fino al/, 'Valido fino al').replace(/^scade/, 'Scade'));
+  $('#b-numero').textContent = numeroLeggibile(b.codice || '');
+  $('#b-nota').textContent = b.note || ''; $('#b-nota').hidden = !b.note;
+  $('#b-foto').innerHTML = b.foto ? `<img src="${b.foto}" alt="Foto del buono">` : '';
+  if (!pila.length || pila[pila.length - 1].el.id !== 'v-buono') apriFoglio('v-buono', () => { buonoC = buonoB = null; tieniAcceso(!!inMostra); });
+  await disegnaCodice($('#b-codice'), b.codice, b.codice ? (b.formato === 'auto' || !b.formato ? formatoAuto(b.codice) : b.formato) : 'nessuno');
+  tieniAcceso(true);
+}
+$('#b-foto').addEventListener('click', e => {
+  const img = e.target.closest('img');
+  if (!img) return;
+  const d = document.createElement('div');
+  d.className = 'ingrandita'; d.innerHTML = `<img src="${img.src}" alt="">`;
+  d.addEventListener('click', () => d.remove());
+  document.body.append(d);
+});
+async function salvaCarta(c) {
+  await archivio.salva(c);
+  const i = carte.findIndex(x => x.id === c.id);
+  if (i >= 0) carte[i] = c; else carte.push(c);
+  disegnaLista();
+  if (inMostra && inMostra.id === c.id) disegnaBuoni(c);
+}
+$('#b-usato').addEventListener('click', async () => {
+  const c = buonoC, b = buonoB;
+  b.usato = Date.now();
+  chiudiFoglio();
+  await salvaCarta(c);
+  avviso('Buono segnato come usato ✓');
+});
+$('#b-elimina').addEventListener('click', async () => {
+  const c = buonoC, b = buonoB;
+  if (!await conferma('Eliminare il buono?', b.nome || 'Buono', 'Elimina')) return;
+  c.buoni = (c.buoni || []).filter(x => x.id !== b.id);
+  chiudiFoglio();
+  await salvaCarta(c);
+  avviso('Buono eliminato');
+});
+$('#b-modifica').addEventListener('click', () => { const c = buonoC, b = buonoB; chiudiFoglio(); apriModuloBuono(c, b); });
+
+$('#bm-formato').innerHTML = $('#f-formato').innerHTML;
+let bozzaB = null, cartaB = null;
+function apriModuloBuono(c, b) {
+  cartaB = c;
+  bozzaB = b ? { ...b } : { id: nuovoId(), nome: '', codice: '', formato: 'auto', scadenza: '', note: '', foto: null, creato: Date.now() };
+  $('#bm-titolo').textContent = b ? 'Modifica buono' : 'Nuovo buono';
+  $('#bm-carta').textContent = 'Buono di ' + [c.nome, c.titolare].filter(Boolean).join(' · ');
+  $('#bm-nome').value = bozzaB.nome;
+  $('#bm-scadenza').value = bozzaB.scadenza || '';
+  $('#bm-codice').value = bozzaB.codice || '';
+  $('#bm-formato').value = bozzaB.formato || 'auto';
+  $('#bm-note').value = bozzaB.note || '';
+  disegnaFotoBuono();
+  apriFoglio('v-buono-mod');
+  $('.foglio-corpo', $('#v-buono-mod')).scrollTop = 0;
+}
+function disegnaFotoBuono() {
+  const box = $('#bm-foto-box');
+  box.classList.toggle('piena', !!bozzaB.foto);
+  box.style.backgroundImage = bozzaB.foto ? `url(${bozzaB.foto})` : '';
+  $('.togli', box)?.remove();
+  if (bozzaB.foto) {
+    const x = document.createElement('button');
+    x.type = 'button'; x.className = 'togli'; x.textContent = '✕'; x.setAttribute('aria-label', 'Togli la foto');
+    x.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); bozzaB.foto = null; disegnaFotoBuono(); });
+    box.append(x);
+  }
+}
+$('#bm-foto').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    bozzaB.foto = await comprimi(f);
+    disegnaFotoBuono();
+    // Se nella foto c'è un codice, lo leggo io
+    if (!$('#bm-codice').value) {
+      const img = await createImageBitmap(f);
+      const r = await leggiDa(img, img.width, img.height, false).catch(() => null);
+      if (r) { $('#bm-codice').value = r.codice; $('#bm-formato').value = r.formato in JSB || D2.includes(r.formato) ? r.formato : 'auto'; avviso('Codice letto dalla foto ✓'); }
+    }
+  } catch (err) { avviso(err.message); }
+});
+$('#bm-scansiona').addEventListener('click', async () => {
+  const r = await scansiona();
+  if (!r) return;
+  $('#bm-codice').value = r.codice;
+  $('#bm-formato').value = r.formato in JSB || D2.includes(r.formato) ? r.formato : 'auto';
+  avviso('Codice letto ✓');
+});
+$('#modulo-buono').addEventListener('submit', e => { e.preventDefault(); salvaBuono(); });
+$('#bm-salva').addEventListener('click', salvaBuono);
+async function salvaBuono() {
+  bozzaB.nome = $('#bm-nome').value.trim();
+  bozzaB.scadenza = $('#bm-scadenza').value;
+  bozzaB.codice = $('#bm-codice').value.trim();
+  bozzaB.formato = $('#bm-formato').value;
+  bozzaB.note = $('#bm-note').value.trim();
+  if (!bozzaB.nome && !bozzaB.codice && !bozzaB.foto) { avviso('Scrivi cos\'è il buono, il codice o aggiungi una foto'); return; }
+  if (!bozzaB.nome) bozzaB.nome = 'Buono';
+  const c = cartaB;
+  c.buoni = (c.buoni || []).filter(x => x.id !== bozzaB.id).concat(bozzaB);
+  chiudiFoglio();
+  await salvaCarta(c);
+  avviso('Buono salvato' + (bozzaB.scadenza ? ': te lo ricordo prima che scada' : ''));
+}
+
+// Buoni che scadono nella prossima settimana, in cima alla lista
+function disegnaScadenze() {
+  const box = $('#in-scadenza');
+  const tra = [];
+  carte.forEach(c => buoniAttivi(c).forEach(b => {
+    const d = giorniA(b.scadenza);
+    if (d !== null && d <= 7) tra.push([d, c, b]);
+  }));
+  if (!tra.length) { box.hidden = true; return; }
+  tra.sort((a, b) => a[0] - b[0]);
+  box.hidden = false;
+  box.innerHTML = `<h3>🎟 ${tra.length === 1 ? 'Un buono sta per scadere' : tra.length + ' buoni stanno per scadere'}</h3>` +
+    tra.slice(0, 5).map(([, c, b]) => htmlBuono(c, b, true)).join('');
+}
+
+// ————————————————————————— Promemoria della copia —————————————————————————
+
+function copiaDaFare() {
+  if (carte.length < 2) return false;
+  const ultima = +localStorage.getItem('carte.ultimaCopia') || 0;
+  const rinvio = +localStorage.getItem('carte.rinvioCopia') || 0;
+  const prima = Math.min(...carte.map(c => c.creata || Date.now()));
+  const da = ultima ? ultima + 30 * 864e5 : prima + 7 * 864e5;
+  return Date.now() >= Math.max(da, rinvio);
+}
+function disegnaPromemoria() {
+  const box = $('#promemoria');
+  if (!copiaDaFare()) { box.hidden = true; return; }
+  const ultima = +localStorage.getItem('carte.ultimaCopia') || 0;
+  box.innerHTML = `<div><p>💾 <b>${ultima ? 'È passato un mese dall\'ultima copia.' : 'Salva una copia delle carte.'}</b>
+    Le carte stanno solo in questo telefono: se lo cambi o lo perdi, con la copia le ritrovi tutte.</p>
+    <div class="azioni"><button class="primario" id="p-salva">Salva una copia</button><button class="secondario" id="p-dopo">Più tardi</button></div></div>`;
+  box.hidden = false;
+  $('#p-salva').onclick = salvaCopia;
+  $('#p-dopo').onclick = () => { localStorage.setItem('carte.rinvioCopia', Date.now() + 7 * 864e5); box.hidden = true; sincronizzaApp(); };
+}
+
+// ————————————————————————— Foto della tessera: negozio e codice in un colpo —————————————————————————
+
+async function leggiTesto(file) {
+  if (IN_APP && window.AndroidApp.leggiTesto && window.__chiediAndroid) {
+    const url = await comprimi(file, 1600);
+    return window.__chiediAndroid(id => window.AndroidApp.leggiTesto(url, id));
+  }
+  if (!window.Tesseract) await caricaScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+  const r = await window.Tesseract.recognize(file, 'ita+eng');
+  return r.data.text || '';
+}
+const PAROLE_VUOTE = ['carta', 'card', 'app', 'club', 'fedelta', 'fedeltà', 'socio', 'member', 'friends', 'rewards', 'vantaggi'];
+function riconosciCatena(testo) {
+  const t = normalizza(testo);
+  if (!t) return null;
+  let migliore = null;
+  CATENE.forEach(k => {
+    const chiavi = [...k.nome.split('/'), ...k.carta.split(/\s+/).filter(p => !PAROLE_VUOTE.includes(p.toLowerCase())),
+      ...k.m.map(m => m.replace(/[\^$]/g, ''))].map(normalizza).filter(x => x.length >= 4);
+    const lung = Math.max(0, ...chiavi.filter(x => t.includes(x)).map(x => x.length));
+    if (!lung) return;
+    const punti = lung + (imp.paese && k.paesi.includes(imp.paese) ? 0.5 : 0);
+    if (!migliore || punti > migliore.punti) migliore = { k, punti };
+  });
+  return migliore && migliore.k;
+}
+$('#foto-tessera').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  avviso(IN_APP ? 'Leggo la tessera…' : 'Leggo la tessera… la prima volta può volerci qualche secondo', 8000);
+  let foto = null, codice = null, k = null;
+  try { foto = await comprimi(f); } catch (err) { avviso('Foto non valida'); return; }
+  try { const img = await createImageBitmap(f); codice = await leggiDa(img, img.width, img.height, false); } catch (err) {}
+  try { k = riconosciCatena(await leggiTesto(f)); } catch (err) { console.warn(err); }
+  chiudiFoglio();
+  const base = k ? { nome: k.nome, carta: k.carta, catena: k.id, categoria: k.cat, colore: k.colore, testo: k.testo }
+    : { nome: '', carta: '', catena: '', categoria: 'super', colore: COLORI[6] };
+  apriModulo(null, { ...base, fronte: foto, codice: codice ? codice.codice : '', formato: codice && (codice.formato in JSB || D2.includes(codice.formato)) ? codice.formato : 'auto' });
+  avviso(k && codice ? `Trovati ${k.nome} e il codice ✓ Controlla e salva` : k ? `Negozio: ${k.nome}. Il codice non l'ho letto: inquadralo o scrivilo`
+    : codice ? 'Codice letto ✓ Scrivi il nome del negozio' : 'Non ho riconosciuto la tessera: completa tu', 4500);
+});
+
+// ————————————————————————— Link per Comandi (iPhone) —————————————————————————
+
+$('#f-comandi').addEventListener('click', async () => {
+  leggiModulo();
+  if (!bozza.codice) { avviso('Prima inserisci il codice della carta'); return; }
+  const url = linkComandi(bozza);
+  try { await navigator.clipboard.writeText(url); avviso('Link copiato: ora incollalo in Comandi'); }
+  catch (e) { prompt('Copia questo link', url); }
+});
+
+// ————————————————————————— App Android: avvisi, scorciatoie, promemoria —————————————————————————
+
+let syncTimer;
+function sincronizzaApp() {
+  if (!IN_APP || !window.AndroidApp.salvaDati) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    const dati = {
+      arrivo: imp.arrivo,
+      ultimaCopia: +localStorage.getItem('carte.ultimaCopia') || 0,
+      rinvioCopia: +localStorage.getItem('carte.rinvioCopia') || 0,
+      copiaDaFare: copiaDaFare(),
+      carte: carte.map(c => ({
+        id: c.id, nome: c.nome, carta: c.carta || '', titolare: c.titolare || '', colore: c.colore || '#555555',
+        testo: c.testo || testoSu(c.colore || '#555555'), punti: punteggio(c),
+        luoghi: (c.luoghi || []).map(l => ({ lat: l.lat, lon: l.lon })),
+        buoni: buoniAttivi(c).filter(b => b.scadenza).map(b => ({ id: b.id, nome: b.nome || 'Buono', scadenza: b.scadenza }))
+      }))
+    };
+    try { window.AndroidApp.salvaDati(JSON.stringify(dati)); } catch (e) {}
+  }, 400);
+}
+function aggiornaStatoAvvisi() {
+  const stato = window.AndroidApp.statoAvvisi();   // "attivi:N" | "manca-sempre" | "spenti"
+  $('#i-arrivo').checked = imp.arrivo && stato !== 'spenti';
+  const luoghi = carte.reduce((n, c) => n + (c.luoghi || []).length, 0);
+  $('#i-arrivo-stato').textContent = !imp.arrivo ? '' :
+    stato === 'manca-sempre' ? '⚠️ Manca il permesso «Consenti sempre» per la posizione: tocca di nuovo l\'interruttore.' :
+    !luoghi ? 'Attivo. Per ora nessun negozio ricordato: usa una carta in negozio o tocca «📍 Sono qui».' :
+    `Attivo su ${luoghi === 1 ? '1 negozio' : luoghi + ' negozi'}.`;
+}
+$('#i-arrivo').addEventListener('change', async e => {
+  if (!e.target.checked) {
+    imp.arrivo = false; salvaImp(); sincronizzaApp(); aggiornaStatoAvvisi();
+    return;
+  }
+  try {
+    const r = await window.__chiediAndroid(id => window.AndroidApp.attivaAvvisi(id));
+    imp.arrivo = r !== 'no';
+    if (r === 'no') avviso('Senza il permesso della posizione non posso avvisarti', 4000);
+  } catch (err) { imp.arrivo = false; }
+  salvaImp(); sincronizzaApp(); aggiornaStatoAvvisi();
 });
 
 // ————————————————————————— Installazione su iPhone —————————————————————————
@@ -907,9 +1294,10 @@ function suggerisciInstallazione() {
   catch (e) { avviso('Archivio non disponibile in questo browser', 5000); carte = []; }
   disegnaLista();
   suggerisciInstallazione();
+  sincronizzaApp();
   await riceviLink();
   window.addEventListener('hashchange', riceviLink);
-  if (imp.avvio && carte.length) doveSono(false);
+  if (imp.avvio && carte.length && !pila.length) doveSono(false);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && !IN_APP && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

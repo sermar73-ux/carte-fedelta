@@ -1,6 +1,6 @@
 // Funziona anche senza rete (alla cassa il segnale è spesso debole):
 // prima la copia salvata, poi si aggiorna in sottofondo per la volta dopo.
-const CACHE = 'carte-v2';
+const CACHE = 'carte-v3';
 const FILE = ['./', 'index.html', 'app.css', 'app.js', 'catene.js', 'android.js', 'lib/JsBarcode.all.min.js', 'lib/zxing.min.js',
   'manifest.webmanifest', 'icone/icona-192.png', 'icone/icona-512.png', 'icone/apple-touch-icon.png'];
 

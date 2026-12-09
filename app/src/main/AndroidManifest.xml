@@ -6,6 +6,15 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Avviso all'arrivo nel negozio anche ad app chiusa -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Per aprire la lista della spesa di «Scadenze alimenti», se c'è -->
+    <queries>
+        <package android:name="it.sergio.scadenze" />
+    </queries>
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
@@ -36,6 +45,15 @@
                 <data android:scheme="https" android:host="sermar73-ux.github.io" android:pathPrefix="/carte-fedelta" />
             </intent-filter>
         </activity>
+
+        <receiver android:name=".ArrivoReceiver" android:exported="false" />
+        <receiver android:name=".PromemoriaReceiver" android:exported="false" />
+        <receiver android:name=".AvvioReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

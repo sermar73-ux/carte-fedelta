@@ -11,8 +11,8 @@ android {
         applicationId = "it.sergio.carte"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // La pagina dell'app è la stessa del sito: cartella web/ in cima al progetto
@@ -45,4 +45,8 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     // Lettura dei codici a barre sul telefono, modello incluso nell'app: funziona offline
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // Nome del negozio letto dalla foto della tessera, anche offline
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Avviso quando arrivi in un negozio (recinti virtuali), anche ad app chiusa
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 }

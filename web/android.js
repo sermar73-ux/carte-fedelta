@@ -20,6 +20,7 @@
       try { avvia(id); } catch (e) { delete attese[id]; ko(e); }
     });
   }
+  window.__chiediAndroid = chiedi;
 
   function jpeg(src, max) {
     var w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;

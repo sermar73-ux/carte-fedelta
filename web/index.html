@@ -29,6 +29,8 @@
 
 <main>
   <div id="installa" class="avviso" hidden></div>
+  <div id="promemoria" class="avviso" hidden></div>
+  <section id="in-scadenza" class="scadenze-box" hidden></section>
 
   <section id="vicino" class="vicino" hidden aria-live="polite"></section>
 
@@ -57,9 +59,12 @@
     </div>
   </div>
   <div class="mostra-corpo">
+    <div id="m-famiglia" class="famiglia" hidden></div>
     <div id="m-codice" class="codice"></div>
     <p id="m-numero" class="numero"></p>
     <p id="m-nota" class="nota-carta" hidden></p>
+    <section id="m-buoni" class="buoni"></section>
+    <section id="m-spesa" class="spesa" hidden></section>
     <div id="m-foto" class="foto-riga"></div>
     <p id="m-luogo" class="luogo"></p>
   </div>
@@ -91,6 +96,11 @@
       <span class="pastiglia">+</span>
       <span><b>Altra carta</b><small>Un negozio che non è in elenco</small></span>
     </button>
+    <label class="riga-catena altra" id="btn-foto-tessera">
+      <span class="pastiglia">📷</span>
+      <span><b>Fotografa la tessera</b><small>Riconosco io il negozio e il codice</small></span>
+      <input type="file" accept="image/*" id="foto-tessera" hidden>
+    </label>
     <div id="lista-catene"></div>
   </div>
 </section>
@@ -163,6 +173,23 @@
       <textarea id="f-note" rows="2" placeholder="PIN, punti, scadenza…"></textarea>
     </fieldset>
 
+    <fieldset id="f-comandi-box" hidden>
+      <legend>Apertura automatica su iPhone</legend>
+      <p class="aiuto">Con l'app <b>Comandi</b> l'iPhone può aprire questa carta da solo quando arrivi al negozio.</p>
+      <button type="button" class="secondario" id="f-comandi">Copia il link per Comandi</button>
+      <details class="come">
+        <summary>Come si fa</summary>
+        <ol>
+          <li>Tocca <b>Copia il link per Comandi</b> qui sopra.</li>
+          <li>Apri l'app <b>Comandi</b> → <b>Automazione</b> → <b>+</b>.</li>
+          <li>Scegli <b>Arrivo</b>, tocca <b>Posizione</b> e cerca il negozio. Scegli <b>Esegui immediatamente</b> e tocca <b>Avanti</b>.</li>
+          <li>Tocca <b>Nuovo comando vuoto</b> → <b>Aggiungi azione</b> → cerca <b>Apri URL</b>.</li>
+          <li>Tocca <b>URL</b>, incolla il link e tocca <b>Fine</b>.</li>
+        </ol>
+        <p class="aiuto">Quando arrivi, l'iPhone apre la carta in Safari, pronta da mostrare. Funziona anche se cambi o cancelli l'app: il link contiene già il codice.</p>
+      </details>
+    </fieldset>
+
     <fieldset id="f-luoghi-box" hidden>
       <legend>Negozi ricordati</legend>
       <p class="aiuto" id="f-luoghi"></p>
@@ -170,6 +197,65 @@
     </fieldset>
 
     <button type="button" class="pericolo" id="f-elimina" hidden>Elimina la carta</button>
+  </form>
+</section>
+
+<!-- Buono sconto -->
+<section id="v-buono" class="foglio mostra" hidden>
+  <div class="mostra-testa" id="b-testa">
+    <button class="chiudi" data-chiudi aria-label="Chiudi">✕</button>
+    <div>
+      <h2 id="b-titolo"></h2>
+      <p id="b-carta"></p>
+    </div>
+  </div>
+  <div class="mostra-corpo">
+    <p id="b-scadenza" class="scad-grande"></p>
+    <div id="b-codice" class="codice"></div>
+    <p id="b-numero" class="numero"></p>
+    <p id="b-nota" class="nota-carta" hidden></p>
+    <div id="b-foto" class="foto-riga"></div>
+  </div>
+  <div class="mostra-azioni tre">
+    <button id="b-usato"><span>✅</span>Usato</button>
+    <button id="b-modifica"><span>✏️</span>Modifica</button>
+    <button id="b-elimina"><span>🗑</span>Elimina</button>
+  </div>
+</section>
+
+<section id="v-buono-mod" class="foglio" hidden>
+  <div class="foglio-testa">
+    <button class="chiudi" data-chiudi aria-label="Chiudi">✕</button>
+    <h2 id="bm-titolo">Nuovo buono</h2>
+    <button class="primario piccolo" id="bm-salva">Salva</button>
+  </div>
+  <form class="foglio-corpo modulo" id="modulo-buono" autocomplete="off">
+    <p class="aiuto" id="bm-carta"></p>
+    <label>Cos'è
+      <input id="bm-nome" placeholder="Es. 5 € di sconto sulla spesa">
+    </label>
+    <label>Scade il
+      <input id="bm-scadenza" type="date">
+    </label>
+    <fieldset>
+      <legend>Codice del buono</legend>
+      <button type="button" class="grande" id="bm-scansiona">📷 Inquadra il codice</button>
+      <label>Numero
+        <input id="bm-codice" placeholder="facoltativo" autocapitalize="characters" spellcheck="false">
+      </label>
+      <label>Tipo di codice
+        <select id="bm-formato"></select>
+      </label>
+    </fieldset>
+    <fieldset>
+      <legend>Foto del buono</legend>
+      <div class="foto-scelta">
+        <label class="foto-box" id="bm-foto-box"><input type="file" accept="image/*" id="bm-foto" hidden><span>Foto</span></label>
+      </div>
+    </fieldset>
+    <label>Note
+      <textarea id="bm-note" rows="2" placeholder="Es. spesa minima 30 €"></textarea>
+    </label>
   </form>
 </section>
 
@@ -200,6 +286,18 @@
       <p class="aiuto">La posizione resta nel telefono. Per trovare i negozi qui intorno l'app chiede a OpenStreetMap
         i negozi vicini, senza mandare nient'altro. Quando mostri una carta in un negozio, l'app se lo ricorda:
         la volta dopo la propone anche senza internet. Il pulsante <b>📍 Sono qui</b> sulla carta fa lo stesso a mano.</p>
+    </fieldset>
+    <fieldset id="i-arrivo-box" hidden>
+      <legend>Avviso quando arrivo in un negozio</legend>
+      <label class="interruttore"><input type="checkbox" id="i-arrivo"><span>Avvisami anche ad app chiusa</span></label>
+      <p class="aiuto">Quando ti fermi in un negozio dove hai già usato una carta, arriva una notifica: la tocchi e la carta è aperta.
+        Serve il permesso della posizione <b>«Consenti sempre»</b>. Consuma pochissima batteria.</p>
+      <p class="aiuto" id="i-arrivo-stato"></p>
+    </fieldset>
+    <fieldset id="i-comandi-box" hidden>
+      <legend>Apertura automatica su iPhone</legend>
+      <p class="aiuto">Con l'app <b>Comandi</b> l'iPhone può aprire una carta da solo quando arrivi al negozio.
+        Apri la carta → <b>Modifica</b> → <b>Copia il link per Comandi</b>: lì trovi anche i passaggi.</p>
     </fieldset>
     <fieldset>
       <legend>Copia delle carte</legend>

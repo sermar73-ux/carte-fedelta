@@ -22,6 +22,25 @@ Catene italiane e svizzere già pronte (Esselunga, Conad, Coop, Migros, Coop Sup
 - **Imparare un negozio:** quando mostri una carta vicino a un negozio di quella catena, l'app se lo ricorda.
   Il pulsante **📍 Sono qui** sulla carta lo fa a mano, anche per negozi che non sono sulla mappa.
 - **Condividere una carta** (per esempio in famiglia): 📤 sulla carta manda un link che la aggiunge a chi lo apre.
+- **Carte di famiglia:** più carte dello stesso negozio (con «Intestata a») stanno vicine; sulla carta aperta
+  si passa dall'una all'altra con un tocco. Nel negozio si apre la più usata.
+- **Buoni sconto:** sotto ogni carta, con codice, foto e scadenza. In cima alla lista quelli che scadono entro 7 giorni;
+  sull'app Android anche una notifica (3 giorni prima, il giorno prima e il giorno stesso).
+- **Fotografa la tessera:** in «Nuova carta» una foto basta a riconoscere negozio (dal testo stampato) e codice.
+  Android legge il testo con ML Kit offline; il sito usa Tesseract.js (scaricato da jsDelivr la prima volta).
+- **Promemoria della copia:** dopo una settimana dalla prima carta, poi ogni mese.
+- **Lista della spesa di Scadenze alimenti:** sulle carte dei supermercati. Nell'app Android apre Scadenze sulla Spesa
+  (`scadenze://lista`); sul sito, se Scadenze è usata nello stesso browser, la lista compare direttamente.
+
+### Solo Android
+- **Avviso all'arrivo, ad app chiusa** (⚙ → «Avvisami anche ad app chiusa»): un recinto di 120 m attorno a ogni negozio
+  ricordato (max 95); dopo 45 secondi di sosta arriva la notifica, la stessa carta al massimo ogni 3 ore.
+  Serve la posizione «Consenti sempre». Codice in `Avvisi.kt`.
+- **Scorciatoie:** tenendo premuta l'icona compaiono le 3 carte più usate (`Scorciatoie.kt`).
+
+### Solo iPhone
+- **Apertura automatica con Comandi:** Modifica carta → «Copia il link per Comandi» (`#mostra=…`, contiene già il codice,
+  quindi funziona anche in Safari). In Comandi: Automazione → Arrivo → Apri URL.
 - **Copia delle carte:** ⚙ → *Salva una copia* / *Ripristina da una copia* (file JSON, foto comprese).
 
 I dati restano solo nel telefono (IndexedDB). Verso internet va solo la posizione approssimata
@@ -46,7 +65,7 @@ a OpenStreetMap (Overpass API) per sapere quali negozi ci sono intorno; il risul
 In `web/catene.js` aggiungi una riga con nome, carta, paesi (`IT`, `CH`), categoria, colore
 e in `m` l'inizio del nome del negozio come appare su OpenStreetMap, in minuscolo senza spazi né accenti.
 
-## Da fare, forse
+## Scelte
 
-- Android: avviso automatico quando entri in un negozio, anche ad app chiusa (geofencing).
-- Sincronizzazione tra più telefoni.
+- Niente sincronizzazione tra telefoni né Apple Wallet: servirebbero server e account (e per Wallet un account
+  sviluppatore Apple a pagamento). Per la famiglia c'è il link «Condividi».

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Base64
@@ -26,6 +27,8 @@ import androidx.webkit.WebViewAssetLoader
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -46,6 +49,12 @@ class MainActivity : Activity() {
     private var pendingGeo: Pair<String, GeolocationPermissions.Callback>? = null
 
     private val scanner by lazy { BarcodeScanning.getClient() }
+    private val lettoreTesto by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+
+    // Attivazione degli avvisi all'arrivo: posizione, poi notifiche, poi «Consenti sempre»
+    private var avvisiId: String? = null
+    private var chiestoNotifiche = false
+    private var chiestoSempre = false
 
     // La pagina arriva da un indirizzo https interno all'app: per la WebView è un sito sicuro,
     // così fotocamera, posizione e archivio funzionano come su Chrome
@@ -121,6 +130,8 @@ class MainActivity : Activity() {
             }
         }
 
+        Promemoria.programma(this)
+
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         else web.loadUrl(HOME + cardFragment(intent?.data))
     }
@@ -131,9 +142,18 @@ class MainActivity : Activity() {
         if (frag.isNotEmpty()) openFragment(frag)
     }
 
-    /** Una carta condivisa arriva come …/carte-fedelta/#carta=…: la pagina chiede se aggiungerla. */
-    private fun cardFragment(url: Uri?): String =
-        url?.takeIf { it.host == SITE }?.encodedFragment?.takeIf { it.startsWith("carta=") }?.let { "#$it" } ?: ""
+    /**
+     * Una carta condivisa arriva come …/carte-fedelta/#carta=… (o #mostra=… dai link di Comandi);
+     * notifiche e scorciatoie usano carte://apri?id=…&b=… per aprire subito una carta o un buono.
+     */
+    private fun cardFragment(url: Uri?): String = when {
+        url == null -> ""
+        url.scheme == "carte" && url.host == "apri" -> url.getQueryParameter("id")?.let { id ->
+            "#apri=" + id + (url.getQueryParameter("b")?.let { "&b=$it" } ?: "")
+        } ?: ""
+        url.host == SITE -> url.encodedFragment?.takeIf { it.startsWith("carta=") || it.startsWith("mostra=") }?.let { "#$it" } ?: ""
+        else -> ""
+    }
 
     private fun openFragment(frag: String) {
         if (pageReady) web.evaluateJavascript("location.hash = " + JSONObject.quote(frag), null)
@@ -244,7 +264,36 @@ class MainActivity : Activity() {
                 pendingGeo = null
                 cb.invoke(origin, ok, false)
             }
+            PERM_AVVISI_POS -> if (!ok) fineAvvisi() else passoAvvisi()
+            PERM_AVVISI_NOTIF, PERM_AVVISI_SEMPRE -> passoAvvisi()
         }
+    }
+
+    private fun passoAvvisi() {
+        when {
+            !Arrivo.posizione(this) -> requestPermissions(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), PERM_AVVISI_POS)
+            Build.VERSION.SDK_INT >= 33 && !chiestoNotifiche && !Notifiche.permesse(this) -> {
+                chiestoNotifiche = true
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERM_AVVISI_NOTIF)
+            }
+            // Da Android 11 il telefono apre direttamente la pagina dove scegliere «Consenti sempre»
+            Build.VERSION.SDK_INT >= 29 && !chiestoSempre && !Arrivo.sempre(this) -> {
+                chiestoSempre = true
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), PERM_AVVISI_SEMPRE)
+            }
+            else -> fineAvvisi()
+        }
+    }
+
+    private fun fineAvvisi() {
+        val id = avvisiId ?: return
+        avvisiId = null
+        done(id, null, when {
+            !Arrivo.posizione(this) -> "no"
+            !Arrivo.sempre(this) -> "parziale"
+            else -> "ok"
+        })
     }
 
     private fun done(id: String, err: String?, value: String?) {
@@ -304,6 +353,59 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun posizioneConcessa(): Boolean = hasLocation()
 
+        /** Carte, negozi ricordati e buoni: servono ad avvisi, scorciatoie e promemoria ad app chiusa. */
+        @JavascriptInterface
+        fun salvaDati(json: String) {
+            Dati.salva(this@MainActivity, json)
+            Arrivo.aggiorna(this@MainActivity)
+            Scorciatoie.aggiorna(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun statoAvvisi(): String = when {
+            !Arrivo.posizione(this@MainActivity) -> "spenti"
+            !Arrivo.sempre(this@MainActivity) -> "manca-sempre"
+            else -> "ok"
+        }
+
+        @JavascriptInterface
+        fun attivaAvvisi(id: String) {
+            runOnUiThread {
+                avvisiId?.let { done(it, null, "no") }
+                avvisiId = id
+                chiestoNotifiche = false
+                chiestoSempre = false
+                passoAvvisi()
+            }
+        }
+
+        /** Il testo stampato sulla tessera, per riconoscere il negozio dalla foto. */
+        @JavascriptInterface
+        fun leggiTesto(dataUrl: String, id: String) {
+            val bmp = try {
+                Base64.decode(dataUrl.substringAfter(","), Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            } catch (e: Exception) { null }
+            if (bmp == null) { done(id, "Immagine non valida", null); return }
+            lettoreTesto.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener { t -> done(id, null, t.text) }
+                .addOnFailureListener { e -> done(id, e.message ?: "Errore di lettura", null) }
+        }
+
+        @JavascriptInterface
+        fun scadenzeInstallata(): Boolean = packageManager.getLaunchIntentForPackage(SCADENZE) != null
+
+        /** Apre «Scadenze alimenti» direttamente sulla lista della spesa. */
+        @JavascriptInterface
+        fun apriSpesa() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("scadenze://lista")).setPackage(SCADENZE))
+                } catch (e: ActivityNotFoundException) {
+                    packageManager.getLaunchIntentForPackage(SCADENZE)?.let { startActivity(it) }
+                }
+            }
+        }
+
         @JavascriptInterface
         fun condividiTesto(text: String, title: String) {
             runOnUiThread {
@@ -342,5 +444,9 @@ class MainActivity : Activity() {
         private const val PERM_CAMERA_WEB = 1
         private const val PERM_CAMERA_PHOTO = 2
         private const val PERM_LOCATION = 3
+        private const val PERM_AVVISI_POS = 4
+        private const val PERM_AVVISI_NOTIF = 5
+        private const val PERM_AVVISI_SEMPRE = 6
+        private const val SCADENZE = "it.sergio.scadenze"
     }
 }
