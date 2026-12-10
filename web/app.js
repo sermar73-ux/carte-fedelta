@@ -2,7 +2,7 @@
 // Carte fedeltà — tutto resta nel telefono (IndexedDB). Funziona uguale sul sito (iPhone)
 // e dentro l'app Android, che aggiunge lettore ML Kit, luminosità e condivisione (android.js).
 
-const VERSIONE = '1.3.2';
+const VERSIONE = '1.3.3';
 const SITO = 'https://sermar73-ux.github.io/carte-fedelta/';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -783,7 +783,7 @@ function posizione() {
 }
 
 async function negoziVicini(p) {
-  const chiave = 'osm:' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3);
+  const chiave = 'osm2:' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3);
   try {
     const c = JSON.parse(localStorage.getItem(chiave) || 'null');
     if (c && Date.now() - c.t < 14 * 864e5) return c;
@@ -800,12 +800,19 @@ async function negoziVicini(p) {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const j = await res.json();
-      const paese = (j.elements.find(e => e.type === 'area') || { tags: {} }).tags['ISO3166-1'] || '';
       const negozi = j.elements.filter(e => e.type !== 'area').map(e => {
         const t = e.tags || {};
-        return { n: t.name || '', b: t.brand || '', o: t.operator || '', lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon };
+        return { n: t.name || '', b: t.brand || '', o: t.operator || '', pa: paeseNegozio(t), lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon };
       }).filter(n => n.lat && (n.n || n.b));
-      const dati = { t: Date.now(), paese, negozi };
+      // Il paese dalla mappa; se il server non lo sa, dagli indirizzi dei negozi qui intorno
+      let paese = (j.elements.find(e => e.type === 'area') || { tags: {} }).tags['ISO3166-1'] || '';
+      if (!paese) {
+        const conta = {};
+        negozi.forEach(n => { if (n.pa) conta[n.pa] = (conta[n.pa] || 0) + 1; });
+        paese = Object.keys(conta).sort((a, b) => conta[b] - conta[a])[0] || '';
+      }
+      // Senza paese non la tengo a lungo: la volta dopo riprovo
+      const dati = { t: paese ? Date.now() : Date.now() - 13 * 864e5, paese, negozi };
       try { localStorage.setItem(chiave, JSON.stringify(dati)); } catch (e) { pulisciCache(); }
       return dati;
     } catch (e) { ultimoErrore = e; }
@@ -813,15 +820,28 @@ async function negoziVicini(p) {
   }
   throw ultimoErrore || new Error('Mappa non raggiungibile');
 }
+// Paese del singolo negozio: dall'indirizzo, o dal codice postale (CH 4 cifre, IT 5)
+// Marche con lo stesso nome nei due paesi (codice Wikidata della marca → paese)
+const MARCA_PAESE = { Q432564: 'CH', Q1129774: 'IT', Q3689971: 'IT', Q4004708: 'IT' };
+function paeseNegozio(t) {
+  const m = MARCA_PAESE[t['brand:wikidata']] || MARCA_PAESE[t['operator:wikidata']];
+  if (m) return m;
+  const c = String(t['addr:country'] || '').toUpperCase();
+  if (c === 'CH' || c === 'IT' || c === 'LI') return c === 'LI' ? 'CH' : c;
+  const cap = String(t['addr:postcode'] || '').replace(/^(CH|I)-/i, '').trim();
+  return /^\d{4}$/.test(cap) ? 'CH' : /^\d{5}$/.test(cap) ? 'IT' : '';
+}
 function pulisciCache() {
-  Object.keys(localStorage).filter(k => k.startsWith('osm:')).forEach(k => localStorage.removeItem(k));
+  Object.keys(localStorage).filter(k => k.startsWith('osm')).forEach(k => localStorage.removeItem(k));
 }
 
 function corrisponde(c, negozio, paese) {
   const nomi = [negozio.b, negozio.n, negozio.o].map(normalizza).filter(Boolean);
   const k = catena(c.catena);
   if (k) {
-    if (paese && !k.paesi.includes(paese)) return false;
+    // Una carta di un altro paese non vale qui (es. Coop italiana in una Coop svizzera)
+    const dove = negozio.pa || paese;
+    if (dove && !k.paesi.includes(dove)) return false;
     if (k.m.some(m => { const re = new RegExp(m); return nomi.some(n => re.test(n)); })) return true;
   }
   const mio = normalizza(c.nome);
@@ -1312,6 +1332,7 @@ function suggerisciInstallazione() {
 // ————————————————————————— Avvio —————————————————————————
 
 (async function avvio() {
+  try { Object.keys(localStorage).filter(k => k.startsWith('osm:')).forEach(k => localStorage.removeItem(k)); } catch (e) {}  // vecchia cache senza paese dei negozi
   try { carte = await archivio.tutte(); }
   catch (e) { avviso('Archivio non disponibile in questo browser', 5000); carte = []; }
   disegnaLista();

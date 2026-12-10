@@ -11,8 +11,8 @@ android {
         applicationId = "it.sergio.carte"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.3.2"
+        versionCode = 8
+        versionName = "1.3.3"
     }
 
     // La pagina dell'app è la stessa del sito: cartella web/ in cima al progetto
