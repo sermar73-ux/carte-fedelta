@@ -2,7 +2,7 @@
 // Carte fedeltà — tutto resta nel telefono (IndexedDB). Funziona uguale sul sito (iPhone)
 // e dentro l'app Android, che aggiunge lettore ML Kit, luminosità e condivisione (android.js).
 
-const VERSIONE = '1.3.3';
+const VERSIONE = '1.4';
 const SITO = 'https://sermar73-ux.github.io/carte-fedelta/';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -98,6 +98,21 @@ function conferma(titolo, testo, si = 'Sì', no = 'Annulla') {
       if (b || e.target === d) { d.remove(); ok(b ? b.dataset.r === '1' : false); }
     });
     document.body.append(d);
+  });
+}
+
+function chiediTesto(titolo, valore = '', segnaposto = '') {
+  return new Promise(ok => {
+    const d = document.createElement('div');
+    d.className = 'dialogo';
+    d.innerHTML = `<div role="dialog" aria-modal="true"><h3>${esc(titolo)}</h3>
+      <form><input class="campo" value="${esc(valore)}" placeholder="${esc(segnaposto)}" enterkeyhint="done">
+      <div class="bottoni"><button type="button" class="secondario" data-r="0">Annulla</button><button class="primario">Salva</button></div></form></div>`;
+    const fine = v => { d.remove(); ok(v); };
+    d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-r="0"]')) fine(null); });
+    $('form', d).addEventListener('submit', e => { e.preventDefault(); fine($('input', d).value); });
+    document.body.append(d);
+    setTimeout(() => { const i = $('input', d); i.focus(); i.select(); }, 60);
   });
 }
 
@@ -248,10 +263,17 @@ function stileTessera(c) {
 const logoDi = id => imp.loghi && id && LOGHI[id] ? 'loghi/' + id + '.webp' : '';
 // Se il logo non si carica resta il nome scritto
 const LOGO_KO = `onerror="const b=document.createElement('b');b.textContent=this.alt;this.replaceWith(b)"`;
+// Il logo che si vede: quello fatto da te dalla foto, altrimenti quello del negozio
+const logoCarta = c => imp.loghi ? (c.logo || logoDi(c.catena)) : '';
+function mettiLogo(box, c) {
+  const l = logoCarta(c);
+  box.hidden = !l;
+  box.innerHTML = l ? `<img src="${l}" alt="" onerror="this.parentNode.hidden=true">` : '';
+}
 function htmlTessera(c, extra = '') {
   const nb = buoniAttivi(c).length;
   if (imp.loghi) {
-    const col = c.colore || '#555555', logo = logoDi(c.catena);
+    const col = c.colore || '#555555', logo = logoCarta(c);
     // Su bianco il nome va nel colore del negozio, se si legge; altrimenti scuro
     const inchiostro = testoSu(col) === '#FFFFFF' ? col : '#333333';
     return `<button class="tessera chiara" data-id="${esc(c.id)}" style="${stileTessera(c)};--n:${inchiostro}">
@@ -348,6 +370,7 @@ async function mostraCarta(c, { auto = false } = {}) {
   $('.mostra-azioni', $('#v-mostra')).hidden = !!c.temp;
   $('#m-testa').setAttribute('style', stileTessera(c));
   $('#m-nome').textContent = c.nome;
+  mettiLogo($('#m-logo'), c);
   $('#m-carta').textContent = [c.carta, c.titolare].filter(Boolean).join(' · ');
   $('#m-numero').textContent = numeroLeggibile(c.codice || '');
   $('#m-nota').textContent = c.note || '';
@@ -355,6 +378,7 @@ async function mostraCarta(c, { auto = false } = {}) {
   $('#m-foto').innerHTML = [c.fronte, c.retro].filter(Boolean).map(f => `<img src="${f}" alt="Foto della carta">`).join('');
   aggiornaPreferita();
   aggiornaLuogo();
+  disegnaSaldo();
   disegnaFamiglia(c);
   disegnaBuoni(c);
   disegnaSpesa(c);
@@ -375,6 +399,31 @@ function aggiornaPreferita() {
   b.innerHTML = `<span>${inMostra.preferita ? '★' : '☆'}</span>${inMostra.preferita ? 'Preferita' : 'Preferita'}`;
   b.setAttribute('aria-pressed', !!inMostra.preferita);
 }
+// ——— Punti / saldo ———
+function quandoFa(t) {
+  if (!t) return '';
+  const g = Math.round((oggi0() - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
+  return g <= 0 ? 'aggiornato oggi' : g === 1 ? 'aggiornato ieri' : g < 30 ? `aggiornato ${g} giorni fa`
+    : 'aggiornato il ' + new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function disegnaSaldo() {
+  const c = inMostra, b = $('#m-saldo');
+  b.hidden = !!c.temp;
+  b.classList.toggle('vuoto', !c.saldo);
+  b.innerHTML = c.saldo ? `<b>⭐ ${esc(c.saldo)}</b><small>${esc(quandoFa(c.saldoData))} · tocca per aggiornare</small>`
+    : '<small>＋ Segna i punti o il saldo</small>';
+}
+$('#m-saldo').addEventListener('click', async () => {
+  const c = inMostra;
+  const v = await chiediTesto('Punti o saldo', c.saldo || '', 'es. 2.350 punti oppure 12,50 CHF');
+  if (v === null || v.trim() === (c.saldo || '')) return;
+  c.saldo = v.trim();
+  c.saldoData = c.saldo ? Date.now() : null;
+  await archivio.salva(c);
+  disegnaSaldo();
+  avviso(c.saldo ? 'Saldo aggiornato' : 'Saldo tolto');
+});
+
 function aggiornaLuogo() {
   const n = (inMostra.luoghi || []).length;
   $('#m-luogo').textContent = inMostra.temp ? 'Aperta dal link: per i buoni e le altre funzioni apri l\'app' :
@@ -544,7 +593,7 @@ $('#btn-altra').addEventListener('click', () => {
 
 // ————————————————————————— Modulo della carta —————————————————————————
 
-let bozza = null, inModifica = null;
+let bozza = null, inModifica = null, saldoPrima = '';
 
 $('#f-categoria').innerHTML = CATEGORIE.map(k => `<option value="${k.id}">${k.icona} ${esc(k.nome)}</option>`).join('');
 
@@ -560,12 +609,15 @@ function apriModulo(c, base) {
   $('#f-titolare').value = bozza.titolare || '';
   $('#f-note').value = bozza.note || '';
   $('#f-ingresso').checked = !!bozza.ingresso;
+  $('#f-saldo').value = saldoPrima = bozza.saldo || '';
+  $('#f-saldo-data').textContent = bozza.saldo ? quandoFa(bozza.saldoData) : 'Scrivilo come vuoi: ti dico io da quanto non lo aggiorni.';
   $('#f-ingresso-box').hidden = !IN_APP;
   $('#f-elimina').hidden = !c;
   $('#f-comandi-box').hidden = IN_APP;
   $('.come', $('#v-modulo')).open = false;
   disegnaColori();
   disegnaFoto();
+  disegnaLogo();
   disegnaLuoghi();
   aggiornaAnteprima();
   apriFoglio('v-modulo');
@@ -582,6 +634,7 @@ function leggiModulo() {
   bozza.titolare = $('#f-titolare').value.trim();
   bozza.note = $('#f-note').value.trim();
   bozza.ingresso = $('#f-ingresso').checked;
+  bozza.saldo = $('#f-saldo').value.trim();
 }
 
 let anteprimaTimer;
@@ -620,13 +673,293 @@ function disegnaFoto() {
       box.append(x);
     }
   });
+  $('#f-logo-tessera').hidden = !bozza.fronte;
 }
-[['#f-fronte', 'fronte'], ['#f-retro', 'retro']].forEach(([s, k]) => $(s).addEventListener('change', async e => {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
+// Su Android la foto passa dallo scanner del telefono: trova i bordi della tessera, la raddrizza e la schiarisce.
+// Restituisce la foto, null se hai annullato, undefined se lo scanner non c'è (allora si usa la fotocamera normale).
+async function scansionaFoto() {
+  if (!(IN_APP && window.AndroidApp.scansiona && window.__chiediAndroid)) return undefined;
+  try {
+    const url = await window.__chiediAndroid(id => window.AndroidApp.scansiona(id));
+    return url ? await (await fetch(url)).blob() : null;
+  } catch (e) { return undefined; }
+}
+function collegaFoto(sel, gestore, { scanner = true } = {}) {
+  const input = $(sel);
+  input.addEventListener('change', e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) gestore(f);
+  });
+  if (!scanner) return;
+  input.closest('label').addEventListener('click', async e => {
+    if (input.dataset.diretto) { delete input.dataset.diretto; return; }
+    if (!(IN_APP && window.AndroidApp.scansiona) || e.target.closest('.togli')) return;
+    e.preventDefault();
+    const foto = await scansionaFoto();
+    if (foto) gestore(foto);
+    else if (foto === undefined) { input.dataset.diretto = '1'; input.click(); }
+  });
+}
+[['#f-fronte', 'fronte'], ['#f-retro', 'retro']].forEach(([s, k]) => collegaFoto(s, async f => {
   try { bozza[k] = await comprimi(f); disegnaFoto(); } catch (err) { avviso(err.message); }
 }));
+
+// ————————————————————————— Logo fatto da te: foto ritagliata, raddrizzata e schiarita —————————————————————————
+
+function disegnaLogo() {
+  const negozio = bozza.catena && LOGHI[bozza.catena] ? 'loghi/' + bozza.catena + '.webp' : '';
+  const l = bozza.logo || negozio;
+  $('#f-logo-vista').innerHTML = l ? `<img src="${l}" alt="">` : `<b>${esc(bozza.nome || 'Nome')}</b>`;
+  $('#f-logo-togli').hidden = !bozza.logo;
+  $('#f-logo-tessera').hidden = !bozza.fronte;
+  $('#f-logo-aiuto').textContent = (bozza.logo ? 'Questo logo l\'hai fatto tu.' + (negozio ? ' Togliendolo torna quello del negozio.' : '')
+    : negozio ? 'È il logo del negozio. Se preferisci, puoi usare la foto della tua tessera o dell\'insegna.'
+    : 'Senza logo sulla carta compare il nome. Fotografa l\'insegna o la tessera: la ritaglio, la raddrizzo e la schiarisco io.')
+    + (imp.loghi ? '' : ' (Ora i loghi sono spenti nelle impostazioni.)');
+}
+$('#f-logo-togli').addEventListener('click', () => { bozza.logo = null; disegnaLogo(); aggiornaAnteprima(); });
+$('#f-logo-tessera').addEventListener('click', () => { if (bozza.fronte) apriRitaglio(bozza.fronte); });
+collegaFoto('#f-logo-foto', f => apriRitaglio(f));
+collegaFoto('#f-logo-file', f => apriRitaglio(f), { scanner: false });
+
+const R = { orig: null, ruotata: null, quarti: 0, angolo: 0, box: [0, 0, 1, 1], luce: true, livelli: null };
+
+function caricaImmagine(src, max = 1400) {
+  return new Promise((ok, ko) => {
+    const url = typeof src === 'string' ? src : URL.createObjectURL(src);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      if (url !== src) URL.revokeObjectURL(url);
+      ok(c);
+    };
+    img.onerror = () => { if (url !== src) URL.revokeObjectURL(url); ko(new Error('Foto non valida')); };
+    img.src = url;
+  });
+}
+function tela(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; }
+function piccola(src, max) {
+  const k = Math.min(1, max / Math.max(src.width, src.height));
+  const c = tela(Math.round(src.width * k), Math.round(src.height * k));
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
+// La foto girata di quarti di giro e dell'angolo scelto, con gli angoli vuoti bianchi
+function ruotata() {
+  const o = R.orig, a = (R.quarti * 90 + R.angolo) * Math.PI / 180;
+  const cos = Math.abs(Math.cos(a)), sin = Math.abs(Math.sin(a));
+  const c = tela(Math.round(o.width * cos + o.height * sin), Math.round(o.width * sin + o.height * cos));
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.translate(c.width / 2, c.height / 2); x.rotate(a);
+  x.drawImage(o, -o.width / 2, -o.height / 2);
+  return c;
+}
+
+// Di quanto è storta la foto: cerco l'angolo in cui i bordi (della tessera, dell'insegna, delle scritte)
+// si mettono meglio in fila, in orizzontale e in verticale
+function stimaAngolo(src) {
+  const c = piccola(src, 400), w = c.width, h = c.height;
+  const d = c.getContext('2d').getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) g[i] = d[i * 4] * .299 + d[i * 4 + 1] * .587 + d[i * 4 + 2] * .114;
+  const mag = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let i = 1; i < w - 1; i++) {
+    const p = y * w + i;
+    const gx = g[p - w + 1] + 2 * g[p + 1] + g[p + w + 1] - g[p - w - 1] - 2 * g[p - 1] - g[p + w - 1];
+    const gy = g[p + w - 1] + 2 * g[p + w] + g[p + w + 1] - g[p - w - 1] - 2 * g[p - w] - g[p - w + 1];
+    mag[p] = Math.hypot(gx, gy);
+  }
+  const ordinati = Float32Array.from(mag).sort();
+  const soglia = Math.max(40, ordinati[Math.floor(ordinati.length * 0.93)]);
+  const px = [], py = [];
+  for (let p = 0; p < w * h; p++) if (mag[p] > soglia) { px.push(p % w - w / 2); py.push(Math.floor(p / w) - h / 2); }
+  if (px.length < 200) return 0;
+  const passo = Math.max(1, Math.floor(px.length / 15000)), diag = Math.ceil(Math.hypot(w, h)) + 2;
+  const punteggio = a => {
+    const sn = Math.sin(a * Math.PI / 180), cs = Math.cos(a * Math.PI / 180);
+    const righe = new Uint16Array(diag), colonne = new Uint16Array(diag);
+    for (let i = 0; i < px.length; i += passo) {
+      righe[Math.round(-px[i] * sn + py[i] * cs + diag / 2)]++;
+      colonne[Math.round(px[i] * cs + py[i] * sn + diag / 2)]++;
+    }
+    let t = 0;
+    for (let i = 0; i < diag; i++) t += righe[i] * righe[i] + colonne[i] * colonne[i];
+    return t;
+  };
+  let migliore = 0, valore = -1;
+  for (let a = -20; a <= 20; a += 0.5) { const v = punteggio(a); if (v > valore) { valore = v; migliore = a; } }
+  // Solo se raddrizzando le cose si allineano davvero meglio
+  return Math.abs(migliore) >= 1 && valore > punteggio(0) * 1.08 ? -migliore : 0;
+}
+
+// Colore dello sfondo: il valore di mezzo lungo i bordi della foto (prima di girarla)
+function coloreBordo(src) {
+  const c = piccola(src, 220), w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const v = [[], [], []];
+  const somma = p => { v[0].push(d[p]); v[1].push(d[p + 1]); v[2].push(d[p + 2]); };
+  for (let i = 0; i < w; i++) { somma(i * 4); somma(((h - 1) * w + i) * 4); }
+  for (let y = 0; y < h; y++) { somma(y * w * 4); somma((y * w + w - 1) * 4); }
+  return v.map(x => x.sort((a, b) => a - b)[x.length >> 1]);
+}
+// Dove sta il soggetto: quello che si stacca dal colore dello sfondo
+function trovaContenuto(src, [r, g, b]) {
+  const c = piccola(src, 220), w = c.width, h = c.height;
+  const d = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const col = new Uint16Array(w), riga = new Uint16Array(h);
+  for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) {
+    const p = (y * w + i) * 4;
+    if (d[p] + d[p + 1] + d[p + 2] >= 762) continue;   // angoli bianchi lasciati dalla rotazione
+    if (Math.abs(d[p] - r) + Math.abs(d[p + 1] - g) + Math.abs(d[p + 2] - b) > 90) { col[i]++; riga[y]++; }
+  }
+  const estremi = (v, lung) => {
+    const s = Math.max(2, lung * 0.05);   // le righe sottili (bordi della rotazione) non contano
+    let a = 0, z = v.length - 1;
+    while (a < z && v[a] < s) a++;
+    while (z > a && v[z] < s) z--;
+    return [a, z + 1];
+  };
+  const [x0, x1] = estremi(col, h), [y0, y1] = estremi(riga, w);
+  let box = [x0 / w, y0 / h, x1 / w, y1 / h];
+  const area = (box[2] - box[0]) * (box[3] - box[1]);
+  if (area > 0.85 || area < 0.01) box = [0.1, 0.2, 0.9, 0.8];
+  const m = 0.012;
+  return [Math.max(0, box[0] - m), Math.max(0, box[1] - m), Math.min(1, box[2] + m), Math.min(1, box[3] + m)];
+}
+
+// Luce automatica: allarga i toni dal più scuro al più chiaro della zona scelta e schiarisce se è buia
+function calcolaLivelli() {
+  const rc = R.ruotata, [x0, y0, x1, y1] = R.box;
+  const sw = Math.max(1, (x1 - x0) * rc.width), sh = Math.max(1, (y1 - y0) * rc.height);
+  const k = Math.min(1, 240 / Math.max(sw, sh));
+  const c = tela(Math.round(sw * k), Math.round(sh * k));
+  c.getContext('2d').drawImage(rc, x0 * rc.width, y0 * rc.height, sw, sh, 0, 0, c.width, c.height);
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, ist = new Uint32Array(256);
+  for (let p = 0; p < d.length; p += 4) ist[Math.round(d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114)]++;
+  const n = d.length / 4;
+  let lo = 0, hi = 255, s = 0;
+  for (let i = 0; i < 256; i++) { s += ist[i]; if (s >= n * 0.01) { lo = i; break; } }
+  s = 0;
+  for (let i = 255; i >= 0; i--) { s += ist[i]; if (s >= n * 0.01) { hi = i; break; } }
+  if (hi - lo < 30) { lo = 0; hi = 255; }
+  let media = 0;
+  for (let i = 0; i < 256; i++) media += ist[i] * Math.min(1, Math.max(0, (i - lo) / (hi - lo)));
+  media /= n;
+  const gamma = media > 0.02 && media < 0.45 ? Math.max(0.55, Math.log(0.5) / Math.log(media)) : 1;
+  return { lo, hi, gamma };
+}
+function applicaLuce(x, w, h, L) {
+  const lut = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i++) lut[i] = 255 * Math.pow(Math.min(1, Math.max(0, (i - L.lo) / (L.hi - L.lo))), L.gamma);
+  const im = x.getImageData(0, 0, w, h), d = im.data;
+  for (let p = 0; p < d.length; p += 4) {
+    const r = lut[d[p]], g = lut[d[p + 1]], b = lut[d[p + 2]], m = (r + g + b) / 3;
+    d[p] = m + (r - m) * 1.15; d[p + 1] = m + (g - m) * 1.15; d[p + 2] = m + (b - m) * 1.15;   // colori un po' più vivi
+  }
+  x.putImageData(im, 0, 0);
+}
+
+function risultatoRitaglio(max = [420, 200]) {
+  const rc = R.ruotata, [x0, y0, x1, y1] = R.box;
+  const sx = x0 * rc.width, sy = y0 * rc.height, sw = Math.max(1, (x1 - x0) * rc.width), sh = Math.max(1, (y1 - y0) * rc.height);
+  const k = Math.min(1, max[0] / sw, max[1] / sh);
+  const c = tela(Math.round(sw * k), Math.round(sh * k)), x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(rc, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  if (R.luce) applicaLuce(x, c.width, c.height, R.livelli);
+  return c.toDataURL('image/jpeg', 0.88);
+}
+
+function posizionaBox() {
+  const [x0, y0, x1, y1] = R.box, b = $('#r-box').style;
+  b.left = x0 * 100 + '%'; b.top = y0 * 100 + '%'; b.width = (x1 - x0) * 100 + '%'; b.height = (y1 - y0) * 100 + '%';
+}
+let anteprimaR;
+function anteprimaRitaglio() {
+  clearTimeout(anteprimaR);
+  anteprimaR = setTimeout(() => {
+    R.livelli = calcolaLivelli();
+    disegnaVista();
+    $('#r-anteprima').innerHTML = `<div class="tessera chiara" style="${stileTessera(bozza)}">
+      <span class="logo"><img src="${risultatoRitaglio()}" alt=""></span>
+      <span class="fascia"><span><small>${esc(bozza.carta || bozza.nome || 'Carta fedeltà')}</small></span></span></div>`;
+  }, 120);
+}
+function disegnaVista() {
+  const rc = R.ruotata, t = $('#r-tela'), k = Math.min(1, 900 / Math.max(rc.width, rc.height));
+  t.width = Math.round(rc.width * k); t.height = Math.round(rc.height * k);
+  const x = t.getContext('2d');
+  x.drawImage(rc, 0, 0, t.width, t.height);
+  if (R.luce) applicaLuce(x, t.width, t.height, R.livelli);
+}
+function rifaiRitaglio(nuovoBox) {
+  R.ruotata = ruotata();
+  if (nuovoBox) R.box = trovaContenuto(R.ruotata, coloreBordo(R.orig));
+  R.livelli = calcolaLivelli();
+  disegnaVista();
+  posizionaBox();
+  anteprimaRitaglio();
+}
+
+async function apriRitaglio(src) {
+  try { R.orig = await caricaImmagine(src); } catch (e) { avviso(e.message); return; }
+  R.quarti = 0; R.luce = true; $('#r-luce').checked = true;
+  R.angolo = stimaAngolo(R.orig);
+  $('#r-angolo').value = R.angolo;
+  $('#r-gradi').textContent = R.angolo ? (R.angolo > 0 ? '+' : '') + R.angolo + '°' : '0°';
+  rifaiRitaglio(true);
+  apriFoglio('v-ritaglio');
+  if (R.angolo) avviso(`Raddrizzata di ${Math.abs(R.angolo)}°`, 2000);
+}
+
+let giroAngolo = 0;
+$('#r-angolo').addEventListener('input', e => {
+  R.angolo = +e.target.value;
+  $('#r-gradi').textContent = (R.angolo > 0 ? '+' : '') + R.angolo + '°';
+  cancelAnimationFrame(giroAngolo);
+  giroAngolo = requestAnimationFrame(() => rifaiRitaglio(false));
+});
+$('#r-ruota').addEventListener('click', () => { R.quarti = (R.quarti + 1) % 4; rifaiRitaglio(true); });
+$('#r-luce').addEventListener('change', e => { R.luce = e.target.checked; rifaiRitaglio(false); });
+$('#r-ok').addEventListener('click', () => {
+  bozza.logo = risultatoRitaglio();
+  chiudiFoglio();
+  disegnaLogo();
+  aggiornaAnteprima();
+  avviso('Logo pronto: ricordati di salvare la carta');
+});
+
+// Il riquadro si sposta col dito e si allarga dagli angoli
+let trascina = null;
+$('#r-box').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const r = $('#r-tela').getBoundingClientRect();
+  trascina = { m: e.target.dataset.m || 'sposta', x: e.clientX, y: e.clientY, b: [...R.box], w: r.width, h: r.height };
+  $('#r-box').setPointerCapture(e.pointerId);
+});
+$('#r-box').addEventListener('pointermove', e => {
+  if (!trascina) return;
+  const t = trascina, dx = (e.clientX - t.x) / t.w, dy = (e.clientY - t.y) / t.h, min = 0.06;
+  let [x0, y0, x1, y1] = t.b;
+  if (t.m === 'sposta') {
+    const bw = x1 - x0, bh = y1 - y0;
+    x0 = Math.min(Math.max(0, x0 + dx), 1 - bw); y0 = Math.min(Math.max(0, y0 + dy), 1 - bh);
+    x1 = x0 + bw; y1 = y0 + bh;
+  } else {
+    if (t.m.includes('w')) x0 = Math.min(Math.max(0, x0 + dx), x1 - min);
+    if (t.m.includes('e')) x1 = Math.max(Math.min(1, x1 + dx), x0 + min);
+    if (t.m.includes('n')) y0 = Math.min(Math.max(0, y0 + dy), y1 - min);
+    if (t.m.includes('s')) y1 = Math.max(Math.min(1, y1 + dy), y0 + min);
+  }
+  R.box = [x0, y0, x1, y1];
+  posizionaBox();
+  anteprimaRitaglio();
+});
+['pointerup', 'pointercancel'].forEach(t => $('#r-box').addEventListener(t, () => { trascina = null; }));
 
 function disegnaLuoghi() {
   const n = (bozza.luoghi || []).length;
@@ -651,6 +984,7 @@ async function salvaModulo() {
   if (!bozza.nome) { avviso('Scrivi il nome del negozio'); $('#f-nome').focus(); return; }
   if (!bozza.codice && !bozza.fronte) { avviso('Inquadra il codice, scrivi il numero o aggiungi una foto'); return; }
   if (bozza.formato === 'auto') bozza.formato = bozza.codice ? formatoAuto(bozza.codice) : 'nessuno';
+  if (bozza.saldo !== saldoPrima) bozza.saldoData = bozza.saldo ? Date.now() : null;
   const c = bozza;
   await archivio.salva(c);
   const i = carte.findIndex(x => x.id === c.id);
@@ -1070,6 +1404,7 @@ let buonoC = null, buonoB = null;
 async function mostraBuono(c, b) {
   buonoC = c; buonoB = b;
   $('#b-testa').setAttribute('style', stileTessera(c));
+  mettiLogo($('#b-logo'), c);
   $('#b-titolo').textContent = b.nome || 'Buono';
   $('#b-carta').textContent = [c.nome, c.carta, c.titolare].filter(Boolean).join(' · ');
   const d = giorniA(b.scadenza);
@@ -1244,10 +1579,7 @@ function riconosciCatena(testo) {
   });
   return migliore && migliore.k;
 }
-$('#foto-tessera').addEventListener('change', async e => {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
+collegaFoto('#foto-tessera', async f => {
   avviso(IN_APP ? 'Leggo la tessera…' : 'Leggo la tessera… la prima volta può volerci qualche secondo', 8000);
   let foto = null, codice = null, k = null;
   try { foto = await comprimi(f); } catch (err) { avviso('Foto non valida'); return; }

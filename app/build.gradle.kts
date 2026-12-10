@@ -11,8 +11,8 @@ android {
         applicationId = "it.sergio.carte"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.3.3"
+        versionCode = 9
+        versionName = "1.4"
     }
 
     // La pagina dell'app è la stessa del sito: cartella web/ in cima al progetto
@@ -47,6 +47,8 @@ dependencies {
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     // Nome del negozio letto dalla foto della tessera, anche offline
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Scanner di documenti: foto della tessera ritagliata, raddrizzata e schiarita
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
     // Avviso quando arrivi in un negozio (recinti virtuali), anche ad app chiusa
     implementation("com.google.android.gms:play-services-location:21.3.0")
 }

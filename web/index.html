@@ -53,6 +53,7 @@
 <section id="v-mostra" class="foglio mostra" hidden>
   <div class="mostra-testa" id="m-testa">
     <button class="chiudi" data-chiudi aria-label="Chiudi">✕</button>
+    <div class="m-logo" id="m-logo" hidden></div>
     <div>
       <h2 id="m-nome"></h2>
       <p id="m-carta"></p>
@@ -62,6 +63,7 @@
     <div id="m-famiglia" class="famiglia" hidden></div>
     <div id="m-codice" class="codice"></div>
     <p id="m-numero" class="numero"></p>
+    <button type="button" class="saldo" id="m-saldo" hidden></button>
     <p id="m-nota" class="nota-carta" hidden></p>
     <section id="m-buoni" class="buoni"></section>
     <section id="m-spesa" class="spesa" hidden></section>
@@ -160,6 +162,26 @@
     </fieldset>
 
     <fieldset>
+      <legend>Logo</legend>
+      <div class="logo-riga">
+        <div class="logo-vista" id="f-logo-vista"></div>
+        <div class="logo-bottoni">
+          <label class="secondario piccolo" id="f-logo-foto-box">📷 Fotografa<input type="file" accept="image/*" capture="environment" id="f-logo-foto" hidden></label>
+          <label class="secondario piccolo">🖼 Da una foto<input type="file" accept="image/*" id="f-logo-file" hidden></label>
+          <button type="button" class="secondario piccolo" id="f-logo-tessera" hidden>💳 Dalla foto della tessera</button>
+          <button type="button" class="secondario piccolo" id="f-logo-togli" hidden>Togli il mio logo</button>
+        </div>
+      </div>
+      <p class="aiuto" id="f-logo-aiuto"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Punti / saldo</legend>
+      <input id="f-saldo" placeholder="es. 2.350 punti oppure 12,50 CHF">
+      <p class="aiuto" id="f-saldo-data"></p>
+    </fieldset>
+
+    <fieldset>
       <legend>Foto della carta</legend>
       <p class="aiuto">Utili per le carte senza codice a barre o quando la cassa vuole vedere la tessera.</p>
       <div class="foto-scelta">
@@ -207,10 +229,36 @@
   </form>
 </section>
 
+<!-- Ritaglio del logo da una foto -->
+<section id="v-ritaglio" class="foglio" hidden>
+  <div class="foglio-testa">
+    <button class="chiudi" data-chiudi aria-label="Chiudi">✕</button>
+    <h2>Il tuo logo</h2>
+    <button class="primario piccolo" id="r-ok">Usa</button>
+  </div>
+  <div class="foglio-corpo ritaglio">
+    <p class="aiuto">Sposta il riquadro col dito e tira gli angoli per stringerlo attorno al logo.</p>
+    <div class="r-area" id="r-area">
+      <canvas id="r-tela"></canvas>
+      <div class="r-box" id="r-box"><i data-m="nw"></i><i data-m="ne"></i><i data-m="sw"></i><i data-m="se"></i></div>
+    </div>
+    <label class="r-angolo">Raddrizza <span id="r-gradi">0°</span>
+      <input type="range" id="r-angolo" min="-20" max="20" step="0.5" value="0">
+    </label>
+    <div class="r-comandi">
+      <button type="button" class="secondario piccolo" id="r-ruota">↻ Gira di lato</button>
+      <label class="interruttore"><input type="checkbox" id="r-luce" checked><span>Schiarisci e ravviva</span></label>
+    </div>
+    <p class="aiuto">Così sulla carta:</p>
+    <div class="anteprima" id="r-anteprima"></div>
+  </div>
+</section>
+
 <!-- Buono sconto -->
 <section id="v-buono" class="foglio mostra" hidden>
   <div class="mostra-testa" id="b-testa">
     <button class="chiudi" data-chiudi aria-label="Chiudi">✕</button>
+    <div class="m-logo" id="b-logo" hidden></div>
     <div>
       <h2 id="b-titolo"></h2>
       <p id="b-carta"></p>

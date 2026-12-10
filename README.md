@@ -39,6 +39,11 @@ Catene italiane e svizzere già pronte (Esselunga, Conad, Coop, Migros, Coop Sup
   l'interruttore «Mi serve appena entro»: l'avviso parte subito all'arrivo (recinto di 150 m, senza attesa).
 - **Loghi dei negozi** sulle carte (⚙ → «Mostra i loghi dei negozi»): logo sopra e fascia colorata sotto, come la tessera vera.
   I loghi sono in `web/loghi/` (immagini libere di Wikimedia Commons, rifilate); i negozi senza logo mostrano il nome.
+- **Logo fatto da te** (✏️ Modifica → Logo): dalla foto dell'insegna o della tessera. L'app la raddrizza da sola
+  (trova l'inclinazione dai bordi e dalle scritte), propone il riquadro attorno al logo e la schiarisce; il riquadro
+  si sistema col dito. Su Android le foto passano dallo scanner del telefono (ML Kit), che trova i bordi della tessera.
+- **Logo anche nella carta aperta**, in alto accanto al nome.
+- **Punti / saldo**: sotto il codice, con «aggiornato N giorni fa»; si tocca per aggiornarlo al volo.
   Serve la posizione «Consenti sempre». Codice in `Avvisi.kt`.
 - **Scorciatoie:** tenendo premuta l'icona compaiono le 3 carte più usate (`Scorciatoie.kt`).
 

@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
@@ -27,6 +28,9 @@ import androidx.webkit.WebViewAssetLoader
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
@@ -230,6 +234,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_SCAN) { fineScansione(resultCode, data); return }
         if (requestCode != REQ_FILE) {
             @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)
@@ -294,6 +299,51 @@ class MainActivity : Activity() {
             !Arrivo.sempre(this) -> "parziale"
             else -> "ok"
         })
+    }
+
+    // ——— Scanner del telefono (ML Kit): trova i bordi della tessera, la raddrizza e la schiarisce ———
+    private var scanId: String? = null
+
+    private fun avviaScansione(id: String) {
+        val opzioni = GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setPageLimit(1)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+        GmsDocumentScanning.getClient(opzioni).getStartScanIntent(this)
+            .addOnSuccessListener { sender ->
+                scanId = id
+                try {
+                    @Suppress("DEPRECATION")
+                    startIntentSenderForResult(sender, REQ_SCAN, null, 0, 0, 0)
+                } catch (e: Exception) {
+                    scanId = null
+                    done(id, "Scanner non disponibile", null)
+                }
+            }
+            .addOnFailureListener { done(id, "Scanner non disponibile", null) }
+    }
+
+    private fun fineScansione(resultCode: Int, data: Intent?) {
+        val id = scanId ?: return
+        scanId = null
+        if (resultCode != RESULT_OK) { done(id, null, ""); return }   // annullato
+        val uri = GmsDocumentScanningResult.fromActivityResultIntent(data)?.pages?.firstOrNull()?.imageUri
+        if (uri == null) { done(id, null, ""); return }
+        Thread {
+            try {
+                val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    ?: throw IllegalStateException("Foto non leggibile")
+                val k = minOf(1f, 1600f / maxOf(bmp.width, bmp.height))
+                val ridotta = if (k < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt(), (bmp.height * k).toInt(), true) else bmp
+                val out = java.io.ByteArrayOutputStream()
+                ridotta.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                done(id, null, "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+            } catch (e: Exception) {
+                done(id, "Scanner non disponibile", null)
+            }
+        }.start()
     }
 
     private fun done(id: String, err: String?, value: String?) {
@@ -379,6 +429,10 @@ class MainActivity : Activity() {
             }
         }
 
+        /** Foto della tessera o del logo con lo scanner del telefono: ritagliata, raddrizzata e schiarita. */
+        @JavascriptInterface
+        fun scansiona(id: String) { runOnUiThread { avviaScansione(id) } }
+
         /** Il testo stampato sulla tessera, per riconoscere il negozio dalla foto. */
         @JavascriptInterface
         fun leggiTesto(dataUrl: String, id: String) {
@@ -441,6 +495,7 @@ class MainActivity : Activity() {
         private const val HOME = "https://$HOST/assets/index.html"
         private const val SITE = "sermar73-ux.github.io"
         private const val REQ_FILE = 42
+        private const val REQ_SCAN = 43
         private const val PERM_CAMERA_WEB = 1
         private const val PERM_CAMERA_PHOTO = 2
         private const val PERM_LOCATION = 3
